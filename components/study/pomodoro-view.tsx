@@ -39,7 +39,7 @@ export default function PomodoroView({ go }: { go: (v: View) => void }) {
   return (
     <div className="max-w-xl mx-auto text-center">
       <h1 className="text-2xl font-extrabold">Focus</h1>
-      <p className="mt-1 mb-3 text-sm" style={{ color: "var(--ink-2)" }}>Pick a chapter if you want its notes in your quiet Focus room.</p>
+      <p className="mt-1 mb-3 text-sm" style={{ color: "var(--ink-2)" }}>Pick a chapter to bring its notes into the quiet Focus room. To silence other apps, use your phone’s Focus or Do Not Disturb settings.</p>
       <div className="flex justify-center gap-2 mt-1" role="tablist" aria-label="Pomodoro modes">
         {(["focus", "short", "long"] as const).map((m) => (
           <button key={m} role="tab" aria-selected={pomoMode === m} onClick={() => { pomoStart(m); }}
