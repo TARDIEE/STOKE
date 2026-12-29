@@ -241,6 +241,7 @@ interface StudyCtx {
   exportData: () => void;
   // pomodoro runtime
   pomoMode: PomoMode;
+  pomoEndsAt: number | null;
   pomoRunning: boolean;
   pomoRemaining: number;
   pomoTotal: number;
@@ -679,7 +680,7 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
         URL.revokeObjectURL(url);
       } catch { /* ignore */ }
     },
-    pomoMode, pomoRunning, pomoRemaining, pomoTotal, pomoCycle, pomoSubjectId, pomoChapterId,
+    pomoMode, pomoEndsAt: targetEnd, pomoRunning, pomoRemaining, pomoTotal, pomoCycle, pomoSubjectId, pomoChapterId,
     pomoLabel, setPomoLabel,
     pomoStart,
     pomoPause: () => {

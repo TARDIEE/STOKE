@@ -57,3 +57,25 @@ the computer running Expo.
 
 An Expo tunnel forwards the development bundle only. If the mobile app is
 pointing at a separate web preview, the phone must be able to reach that URL too.
+
+
+## Android screen pinning
+
+The installed Android build offers **Pin screen on Android** in the active Focus
+room. The student confirms inside STOKE and in Android's pinning prompt. STOKE
+releases the pin it requested when the timer ends or the student ends the
+session. Android's manual unpin gesture stays available. This doesn't use
+accessibility, device administrator, or managed kiosk permissions.
+
+Expo Go and the web preview still work without the pinning button. For a native
+Android preview, from this directory:
+
+```sh
+npm ci
+npx expo prebuild --platform android
+npx expo run:android
+```
+
+Set `EXPO_PUBLIC_STOKE_URL` to the intended STOKE web preview before bundling.
+For a LAN URL the phone has to be on the same trusted network as the web
+server. Production builds should use HTTPS.

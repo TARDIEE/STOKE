@@ -1,10 +1,18 @@
 // Stoke mobile shell — renders the REAL Stoke web app (same UI, same flows,
 // same logo) inside a native WebView. No re-implementation, so nothing can drift.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Image, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, Image, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Constants from "expo-constants";
-import { WebView } from "react-native-webview";
+import { WebView, type WebViewMessageEvent } from "react-native-webview";
+import { requireOptionalNativeModule } from "expo";
+import { readFocusPinMessage } from "../lib/focus-pinning";
+
+const screenPinning = Platform.OS === "android" ? requireOptionalNativeModule<{
+  requestPin(deadline: number): Promise<string>;
+  releasePin(deadline: number): Promise<void>;
+}>("StokeScreenPinning") : null;
+const PIN_CAPABILITY = "window.__stokeScreenPinning = true; window.dispatchEvent(new Event('stoke:pin-available')); true;";
 
 const FALLBACK_URL = "http://192.168.18.95:3000";
 
@@ -25,6 +33,8 @@ export default function Home() {
   // Splash shows only for the initial launch — never flashes between pages.
   const booted = useRef(false);
   const documentUrl = useRef(uri);
+  const pinPromptOpen = useRef(false);
+  const activePinDeadline = useRef<number | null>(null);
   const isDevUrl = uri.includes("192.168.") || uri.includes("localhost");
 
   // Android back: walk the app's section history instead of exiting.
@@ -44,6 +54,38 @@ export default function Home() {
     setLoading(true);
     webview.current?.reload();
   }, []);
+
+  const onPinMessage = ({ nativeEvent }: WebViewMessageEvent) => {
+    if (!screenPinning) return;
+    const message = readFocusPinMessage(nativeEvent.data, nativeEvent.url, documentUrl.current, uri, Date.now());
+    if (!message) return;
+    const emit = (status: string) => {
+      webview.current?.injectJavaScript(
+        "window.dispatchEvent(new CustomEvent('stoke:pin-result', {detail:" + JSON.stringify(status) + "})); true;",
+      );
+    };
+    if (message.type === "stoke.focus.unpin") {
+      if (activePinDeadline.current === message.deadline) activePinDeadline.current = null;
+      void screenPinning.releasePin(message.deadline).catch(() => {});
+      return;
+    }
+    if (pinPromptOpen.current) return;
+    pinPromptOpen.current = true;
+    Alert.alert(
+      "Pin STOKE while you focus?",
+      "Android will ask you to confirm. You can unpin using Android’s system gesture at any time.",
+      [
+        { text: "Not now", style: "cancel", onPress: () => { pinPromptOpen.current = false; emit("canceled"); } },
+        { text: "Continue", onPress: () => {
+          pinPromptOpen.current = false;
+          if (message.deadline <= Date.now()) { emit("expired"); return; }
+          activePinDeadline.current = message.deadline;
+          void screenPinning.requestPin(message.deadline).then(emit).catch(() => emit("unavailable"));
+        } },
+      ],
+      { cancelable: true, onDismiss: () => { pinPromptOpen.current = false; emit("canceled"); } },
+    );
+  };
 
   if (Platform.OS === "web") {
     return (
@@ -72,10 +114,21 @@ export default function Home() {
         allowsBackForwardNavigationGestures
         sharedCookiesEnabled
         thirdPartyCookiesEnabled
+        injectedJavaScriptBeforeContentLoaded={screenPinning ? PIN_CAPABILITY : undefined}
+        injectedJavaScript={screenPinning ? PIN_CAPABILITY : undefined}
+        onMessage={screenPinning ? onPinMessage : undefined}
         mediaPlaybackRequiresUserAction={false}
         onNavigationStateChange={(ns) => setCanGoBack(ns.canGoBack)}
         onLoadStart={({ nativeEvent }) => {
           documentUrl.current = nativeEvent.url;
+          if (activePinDeadline.current != null && screenPinning) {
+            let sameOrigin = false;
+            try { sameOrigin = new URL(nativeEvent.url).origin === new URL(uri).origin; } catch { /* Fail open. */ }
+            if (!sameOrigin) {
+              void screenPinning.releasePin(activePinDeadline.current).catch(() => {});
+              activePinDeadline.current = null;
+            }
+          }
           setLoading(true);
           setFailed(false);
         }}

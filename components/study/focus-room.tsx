@@ -1,8 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BookOpen, ChevronLeft, ChevronRight } from "lucide-react";
 import { fmtClock, useStudy } from "@/lib/study-store";
+
+type PinWindow = Window & {
+  __stokeScreenPinning?: boolean;
+  ReactNativeWebView?: { postMessage(data: string): void };
+};
+const pinWindow = () => window as PinWindow;
+const canPin = () => Boolean(pinWindow().__stokeScreenPinning && pinWindow().ReactNativeWebView);
+const pinUnavailable = () => false;
+function subscribeToPinCapability(notify: () => void) {
+  window.addEventListener("stoke:pin-available", notify);
+  return () => window.removeEventListener("stoke:pin-available", notify);
+}
 
 function StudySpark({ animate }: { animate: boolean }) {
   return (
@@ -43,8 +55,21 @@ function readingPages(value: string) {
 }
 
 export default function FocusRoom({ onEnd }: { onEnd: () => void }) {
-  const { data, pomoRemaining, pomoSubjectId, pomoChapterId, pomoLabel } = useStudy();
+  const { data, pomoRemaining, pomoEndsAt, pomoSubjectId, pomoChapterId, pomoLabel } = useStudy();
   const [confirming, setConfirming] = useState(false);
+  const [pinStatus, setPinStatus] = useState("");
+  const pinSupported = useSyncExternalStore(subscribeToPinCapability, canPin, pinUnavailable);
+  useEffect(() => {
+    const report = (event: Event) => {
+      const status = (event as CustomEvent<string>).detail;
+      setPinStatus(status === "requested" ? "Confirm the pin in Android. You can unpin anytime." : status === "already-pinned" ? "Android is already pinning this screen." : status === "busy" ? "Android is already handling your pin request." : status === "unavailable" ? "Android couldn’t start screen pinning. You can keep focusing here." : "");
+    };
+    window.addEventListener("stoke:pin-result", report);
+    return () => {
+      window.removeEventListener("stoke:pin-result", report);
+      if (pomoEndsAt && canPin()) pinWindow().ReactNativeWebView?.postMessage(JSON.stringify({ type: "stoke.focus.unpin", deadline: pomoEndsAt }));
+    };
+  }, [pomoEndsAt]);
   const [animate, setAnimate] = useState(true);
   const [page, setPage] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -93,6 +118,14 @@ export default function FocusRoom({ onEnd }: { onEnd: () => void }) {
             <button type="button" aria-pressed={!animate} className="stoke-focus-motion-button" onClick={() => setAnimate((value) => !value)}>{animate ? "Pause Spark animation" : "Animate Spark"}</button>
           </>}
         </div>
+        {pinSupported && pomoEndsAt && !confirming && (
+          <div>
+            <button type="button" className="stoke-focus-button" onClick={() => {
+              pinWindow().ReactNativeWebView?.postMessage(JSON.stringify({ type: "stoke.focus.pin", deadline: pomoEndsAt }));
+            }}>Pin screen on Android</button>
+            {pinStatus && <p className="mt-1 text-xs" role="status" style={{ color: "var(--ink-2)" }}>{pinStatus}</p>}
+          </div>
+        )}
       </div>
     </main>
   );
