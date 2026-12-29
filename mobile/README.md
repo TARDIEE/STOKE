@@ -1,30 +1,41 @@
 # Stoke Mobile (Expo)
 
-Offline-first native port of the STOKE web app (Next.js 16.3.4).
+The Android/iOS app opens the Stoke website in a native WebView. Calendar,
+study, review and focus features run on the website. The app uses the
+published site from `app.json` unless a preview URL is set.
 
-## Run
+## Try the mobile shell against the published site
+
+From this directory, run:
 
 ```sh
-cd mobile
-npm install
-npx expo start
+npm ci
+npx expo start --lan
 ```
 
-Then press `a` (Android), `i` (iOS), or scan the QR with Expo Go.
+On Android, open Expo Go and scan the QR code. Use the same Wi-Fi network as
+the computer running Expo.
 
-## What is ported (v1)
+## Try unreleased web changes on a phone
 
-- `lib/study-logic.ts` — pure port of `lib/study-store.tsx` SM-2 (`previewIntervals`, `applyGrade`) + `uid/dayKey/fmt*`
-- `lib/store.tsx` — AsyncStorage-backed offline store (subjects, chapters, cards, reviews, sessions, pomo)
-- Tabs mirror web `MOBILE_NAV`: Home, Study, Review, Focus, More
-  - Home: due count, today focus, subject quick-add
-  - Study: subject → chapter → flashcard authoring
-  - Review: due queue with Again/Hard/Good/Easy + interval previews
-  - Focus: Pomodoro timer with completion logging + local notification
-  - More: pomo lengths, library stats, local reset
+1. From the repository root, install the web dependencies and run the web app
+   with `npm run dev -- --hostname 0.0.0.0`.
+2. Find the computer’s LAN IPv4 address. Open `http://YOUR_LAN_IP:3000` in the
+   phone browser to confirm the phone can reach it.
+3. Set `EXPO_PUBLIC_STOKE_URL` to that URL, then start Expo from this directory.
 
-## Notes / next steps
+   PowerShell:
 
-- Web auth is cookie-session (`/api/auth/*`); mobile v1 is single-device local-first by design. To sync, add token auth + `API_BASE_URL` client for `/api/bootstrap`, `/api/cards`, `/api/sessions`, `/api/subjects`, `/api/chapters`.
-- Next: plan/calendar/tasks views, exam presets (`lib/exams.ts`), AI generation (`/api/ai`), streak/stats charts.
-- Next.js agent rule (`node_modules/next/dist/docs/`): not installed in this checkout, so no versioned Next.js guide was available; mobile code does not modify the web app.
+   ```powershell
+   $env:EXPO_PUBLIC_STOKE_URL = "http://YOUR_LAN_IP:3000"
+   npx expo start --lan
+   ```
+
+   macOS/Linux:
+
+   ```sh
+   EXPO_PUBLIC_STOKE_URL=http://YOUR_LAN_IP:3000 npx expo start --lan
+   ```
+
+An Expo tunnel forwards the development bundle only. If the mobile app is
+pointing at a separate web preview, the phone must be able to reach that URL too.

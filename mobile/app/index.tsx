@@ -9,6 +9,8 @@ import { WebView } from "react-native-webview";
 const FALLBACK_URL = "http://192.168.18.95:3000";
 
 function webAppUrl(): string {
+  const previewUrl = process.env.EXPO_PUBLIC_STOKE_URL;
+  if (previewUrl) return previewUrl;
   const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, unknown>;
   return typeof extra["webAppUrl"] === "string" && extra["webAppUrl"] ? (extra["webAppUrl"] as string) : FALLBACK_URL;
 }
