@@ -1,0 +1,24 @@
+.tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 4rem;
+  height: 4rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--primary-bg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jump { animation: hop 680ms ease-out both; }
+  .wave { animation: wave 640ms ease-in-out both; transform-origin: 47px 42px; }
+}
+@keyframes hop {
+  0%, 43%, 100% { transform: translateY(0); }
+  22% { transform: translateY(-4px); }
+  64% { transform: translateY(-2px); }
+}
+@keyframes wave {
+  0%, 100% { transform: rotate(0); }
+  25%, 75% { transform: rotate(-23deg); }
+  50% { transform: rotate(14deg); }
+}

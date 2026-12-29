@@ -7,25 +7,28 @@ import {
   type Flashcard, type Grade,
 } from "@/lib/study-store";
 import { MiniStat } from "./shared";
-import Celebrate from "./celebrate";
+import { Spark, type SparkMood } from "./spark";
+
+const REACTIONS: Record<Grade, { mood: SparkMood; copy: string }> = {
+  again: { mood: "comfort", copy: "This one’s tricky. We’ll come back to it." },
+  hard: { mood: "focus", copy: "Tough card. Nice work sticking with it!" },
+  good: { mood: "cheer", copy: "Nice recall! That’s one more win today." },
+  easy: { mood: "cheer", copy: "You’ve got this one. Look at you go!" },
+};
 
 export default function ReviewsView({ queue, pos, setPos, setQueue, showAnswer, setShowAnswer, filter, onStartAll, onGoStudy, onReRead }: {
   queue: string[]; pos: number; setPos: (n: number) => void; setQueue: (q: string[]) => void;
   showAnswer: boolean; setShowAnswer: (b: boolean) => void; filter: string | null;
   onStartAll: () => void; onGoStudy: () => void; onReRead: (s?: string | null, c?: string | null) => void;
 }) {
-  const { data, gradeCard, pushToast } = useStudy();
+  const { data, gradeCard } = useStudy();
   const d = useDerived();
   const [done, setDone] = useState(0);
-  const [celebrated, setCelebrated] = useState(false);
+  const [reaction, setReaction] = useState<{ grade: Grade; next: string } | null>(null);
   const [quiz, setQuiz] = useState(false);
   const card: Flashcard | undefined = queue.length && data ? data.cards.find((c) => c.id === queue[Math.min(pos, queue.length - 1)]) : undefined;
   const review = card && data ? data.reviews[card.id] : undefined;
   const finished = !card && done > 0;
-
-  useEffect(() => {
-    if (!finished) setCelebrated(false);
-  }, [finished]);
 
   useEffect(() => {
     const fn = (e: KeyboardEvent) => {
@@ -46,7 +49,7 @@ export default function ReviewsView({ queue, pos, setPos, setQueue, showAnswer, 
     const iv = previewIntervals(review);
     gradeCard(card.id, g);
     setDone((x) => x + 1);
-    pushToast({ title: g === "again" ? "Review again in 10 min" : `Review scheduled ${g === "hard" ? "soon" : g === "good" ? "in a few days" : "later"}`, body: `Next: ${previewLabel(iv[g])}` });
+    setReaction({ grade: g, next: previewLabel(iv[g]) });
     setShowAnswer(false);
     if (g === "again") {
       // re-queue at end, not immediately (prevents instant repeat)
@@ -76,12 +79,11 @@ export default function ReviewsView({ queue, pos, setPos, setQueue, showAnswer, 
         if (pool.length >= 3) break;
       }
     }
-    const all = [card.back, ...pool];
-    for (let i = all.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [all[i], all[j]] = [all[j], all[i]];
-    }
-    return all;
+    // Vary the correct answer position by card without moving options mid-question.
+    let order = 0;
+    for (let i = 0; i < card.id.length; i++) order = (order * 31 + card.id.charCodeAt(i)) >>> 0;
+    pool.splice(order % (pool.length + 1), 0, card.back);
+    return pool;
   }, [card, data]);
 
   if (!data) return null;
@@ -113,9 +115,18 @@ export default function ReviewsView({ queue, pos, setPos, setQueue, showAnswer, 
         <MiniStat n={d.mastered} label="Mastered" />
       </div>
 
+      {reaction && (
+        <div className="card mt-4 flex min-w-0 items-center gap-3 p-3" role="status">
+          <Spark key={done} mood={REACTIONS[reaction.grade].mood} />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">{REACTIONS[reaction.grade].copy}</p>
+            <p className="text-xs" style={{ color: "var(--ink-2)" }}>Next review: {reaction.next}</p>
+          </div>
+        </div>
+      )}
+
       {!card ? (
         <div className="card p-6 mt-4">
-          {finished && !celebrated && <Celebrate title="Review session cleared!" onDone={() => setCelebrated(true)} />}
           {d.dueToday === 0 && done === 0 ? (
             <div className="py-8 text-center">
               <div className="font-semibold">You&apos;re all caught up.</div>

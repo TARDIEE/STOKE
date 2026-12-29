@@ -5,6 +5,7 @@ import { CalendarDays, Flame, Play } from "lucide-react";
 import { dayKey, fmtDur, useDerived, useStudy } from "@/lib/study-store";
 import { SessionRow, greeting, type View } from "./shared";
 import ExamCountdown from "./exam-countdown";
+import { Spark } from "./spark";
 
 export default function Dashboard({ onReview, onReRead, go, onOpenChapter, onOpenCalendar, onPlanExam }: {
   onReview: (s?: string | null, c?: string | null) => void;
@@ -197,6 +198,7 @@ function NextStudySession({ onReview, onReRead, onOpenChapter, onOpenCalendar, o
     return () => controller.abort();
   }, [hasExam, today, attempt]);
   const task = sessions?.find((item) => item.status === "open");
+  const complete = sessions?.filter((item) => item.status === "done").length ?? 0;
   const markDone = async () => {
     if (!task || saving) return;
     setSaving(true);
@@ -222,7 +224,15 @@ function NextStudySession({ onReview, onReRead, onOpenChapter, onOpenCalendar, o
 
   return (
     <section className="card mt-4 p-4 sm:p-5" aria-labelledby="next-study-session">
-      <p className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>TODAY</p>
+      <div className="mb-3 flex min-w-0 items-center gap-3 rounded-2xl p-3" style={{ background: "var(--primary-bg)" }}>
+        <Spark key={complete} mood={complete ? "cheer" : sessions?.length === 0 ? "rest" : "smile"} interactive />
+        <div className="min-w-0">
+          <p className="text-xs font-extrabold tracking-wide" style={{ color: "var(--ink-2)" }}>SPARK</p>
+          <p className="mt-0.5 text-sm font-semibold" role="status">
+            {complete ? (task ? "Nice work! One small win at a time." : "You did it! Today’s study plan is complete.") : sessions?.length === 0 ? "A quiet day. It’s okay to take a breather." : "Ready for one small win?"}
+          </p>
+        </div>
+      </div>
       <h2 className="mt-1 text-lg font-bold" id="next-study-session">{task ? "Your next study session" : hasExam ? "Today’s study plan" : "Get ready for your next exam"}</h2>
       {!hasExam ? <>
         <p className="mt-1 text-sm" style={{ color: "var(--ink-2)" }}>Pick your chapters and get a daily plan you can start right away.</p>
@@ -232,7 +242,7 @@ function NextStudySession({ onReview, onReRead, onOpenChapter, onOpenCalendar, o
         <button className="btn-primary min-h-11 px-4" onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}>Retry</button>
       </div> : !sessions ? <p className="mt-2 text-sm" role="status">Loading today’s sessions…</p> : task ? <>
         <p className="mt-1 break-words text-base font-medium">{task.title.replace(/^(Learn|Review(?: again)?|Final review):\s*/, "")}</p>
-        <p className="mt-1 text-sm" style={{ color: "var(--ink-2)" }}>{task.kind === "learn" ? "Learn" : task.kind === "review" ? "Review" : "Practice"}{task.estimateMin ? ` · about ${task.estimateMin} min` : ""} · {sessions.filter((item) => item.status === "open").length} left today</p>
+        <p className="mt-1 text-sm" style={{ color: "var(--ink-2)" }}>{task.kind === "learn" ? "Learn" : task.kind === "review" ? "Review" : "Practice"}{task.estimateMin ? ` · about ${task.estimateMin} min` : ""} · {complete ? `${complete} done · ` : ""}{sessions.length - complete} left today</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <button onClick={start} className="btn-primary inline-flex min-h-11 items-center gap-2 px-4 text-sm"><Play size={16} aria-hidden="true" /> Start</button>
           <button onClick={() => void markDone()} disabled={saving} className="min-h-11 rounded-xl border px-4 text-sm font-semibold disabled:opacity-50" style={{ borderColor: "var(--border)" }}>Mark done</button>
