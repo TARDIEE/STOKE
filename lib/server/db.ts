@@ -215,6 +215,11 @@ const SCHEMA = `
     title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
     created_at INTEGER NOT NULL, completed_at INTEGER
   );
+  CREATE TABLE IF NOT EXISTS exam_plans (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    settings TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS ai_questions (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day TEXT NOT NULL, chapter_id TEXT NOT NULL DEFAULT '', subject_id TEXT NOT NULL DEFAULT '',
@@ -244,6 +249,8 @@ const MIGRATIONS = [
   "CREATE TABLE IF NOT EXISTS topic_progress (user_id TEXT NOT NULL, key TEXT NOT NULL, learned TEXT NOT NULL DEFAULT '[]', solved TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, key))",
   "ALTER TABLE study_sessions ADD COLUMN label TEXT NOT NULL DEFAULT 'learn'",
   "ALTER TABLE ai_questions ADD COLUMN chapter_name TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE schedule ADD COLUMN plan_id TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE schedule ADD COLUMN estimate_min INTEGER NOT NULL DEFAULT 0",
 ];
 
 let migrated: Promise<void> | null = null;
@@ -299,6 +306,7 @@ export async function batch(stmts: { sql: string; args: unknown[] }[]): Promise<
 /** Delete all study data for a user (keeps the account). Fresh start, no demo data. */
 export async function resetUserData(userId: string) {
   await batch([
+    { sql: "DELETE FROM exam_plans WHERE user_id = ?", args: [userId] },
     { sql: "DELETE FROM review_logs WHERE user_id = ?", args: [userId] },
     { sql: "DELETE FROM reviews WHERE user_id = ?", args: [userId] },
     { sql: "DELETE FROM cards WHERE user_id = ?", args: [userId] },

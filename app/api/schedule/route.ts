@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { q, q1 } from "@/lib/server/db";
 import { currentUser } from "@/lib/server/auth";
-import { dayKey, daysLeft, generateSchedule, listSchedule, missedCount } from "@/lib/server/schedule";
+import { calendarDay, daysBetween, SCOPED_EXAM_ID } from "@/lib/exam-plan";
+import { activeExamSettings, dayKey, daysLeft, generateSchedule, listSchedule, missedCount } from "@/lib/server/schedule";
 
 /**
  * Calendar data: the exam deadline, the day-by-day chapter plan for the
@@ -16,7 +17,9 @@ export async function GET(req: Request) {
   const row = await q1<{
     exam_id: string; exam_name: string; exam_date: number;
   }>("SELECT exam_id, exam_name, exam_date FROM users WHERE id = ?", user.id);
-  const exam = row?.exam_date ? { id: row.exam_id, name: row.exam_name, date: Number(row.exam_date), daysLeft: daysLeft(Number(row.exam_date), now) } : null;
+  const settings = row?.exam_id === SCOPED_EXAM_ID ? await activeExamSettings(user.id) : null;
+  const remainingDays = settings ? Math.max(0, daysBetween(calendarDay(now, settings.timeZone), settings.examDay)) : daysLeft(Number(row?.exam_date ?? 0), now);
+  const exam = row?.exam_date ? { id: row.exam_id, name: row.exam_name, date: Number(row.exam_date), daysLeft: remainingDays } : null;
 
   const monthParam = url.searchParams.get("month"); // YYYY-MM
   const base = monthParam ? new Date(monthParam + "-01T12:00:00") : new Date();

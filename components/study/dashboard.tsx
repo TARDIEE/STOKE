@@ -1,16 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, Flame } from "lucide-react";
-import { fmtDur, useDerived, useStudy } from "@/lib/study-store";
+import { CalendarDays, Flame, Play } from "lucide-react";
+import { dayKey, fmtDur, useDerived, useStudy } from "@/lib/study-store";
 import { SessionRow, greeting, type View } from "./shared";
 import ExamCountdown from "./exam-countdown";
 
-export default function Dashboard({ onReview, go, onOpenChapter, onOpenCalendar }: {
+export default function Dashboard({ onReview, onReRead, go, onOpenChapter, onOpenCalendar, onPlanExam }: {
   onReview: (s?: string | null, c?: string | null) => void;
   go: (v: View) => void;
   onOpenChapter: (subjectId: string, chapterId: string) => void;
   onOpenCalendar: () => void;
+  onPlanExam: () => void;
+  onReRead: (s?: string | null, c?: string | null) => void;
 }) {
   const { data } = useStudy();
   const d = useDerived();
@@ -23,12 +25,11 @@ export default function Dashboard({ onReview, go, onOpenChapter, onOpenCalendar 
           <Flame size={13} className="inline -mt-0.5" /> {d.streak >= 2 ? `${d.streak} day streak` : "0"}
         </span>
       </div>
+      <NextStudySession onReview={onReview} onReRead={onReRead} onOpenChapter={onOpenChapter} onOpenCalendar={onOpenCalendar} onPlanExam={onPlanExam} />
       <ExamCountdown go={go} />
-      <button type="button" onClick={onOpenCalendar} className="card mt-4 flex min-h-12 w-full items-center gap-2 px-4 py-2 text-left text-sm font-semibold">
-        <CalendarDays size={18} aria-hidden="true" /> Today in Calendar <span className="ml-auto" aria-hidden="true">→</span>
-      </button>
-
-      <DoToday onReview={onReview} onOpenChapter={onOpenChapter} go={go} />
+      <details className="mt-4">
+        <summary className="cursor-pointer py-2 text-sm font-semibold">Other tasks & activity</summary>
+        <DoToday onReview={onReview} onOpenChapter={onOpenChapter} go={go} />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-5">
         <StatCard label="Reviews Due" value={String(d.dueToday)} sub={d.overdue ? `${d.overdue} overdue` : "Due today"} action={() => onReview()} actionLabel="Start Review" />
@@ -46,6 +47,7 @@ export default function Dashboard({ onReview, go, onOpenChapter, onOpenCalendar 
           {data.sessions.length === 0 && <span style={{ color: "var(--ink-2)" }}>Your focus time will appear here after your first session.</span>}
         </div>
       </div>
+      </details>
     </div>
   );
 }
@@ -162,3 +164,81 @@ function StatCard({ label, value, sub, action, actionLabel }: { label: string; v
   );
 }
 
+
+type TodaySession = {
+  id: string; title: string; status: "open" | "done"; kind: "learn" | "review" | "revision";
+  chapterId: string; subjectId: string; estimateMin?: number;
+};
+
+function NextStudySession({ onReview, onReRead, onOpenChapter, onOpenCalendar, onPlanExam }: {
+  onReview: (s?: string | null, c?: string | null) => void;
+  onReRead: (s?: string | null, c?: string | null) => void;
+  onOpenChapter: (s: string, c: string) => void;
+  onOpenCalendar: () => void;
+  onPlanExam: () => void;
+}) {
+  const { data, pushToast } = useStudy();
+  const [today] = useState(() => dayKey(Date.now()));
+  const [sessions, setSessions] = useState<TodaySession[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const hasExam = !!data?.user.examDate;
+  useEffect(() => {
+    if (!hasExam) return;
+    const controller = new AbortController();
+    fetch(`/api/schedule?month=${today.slice(0, 7)}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        return await res.json() as { plan: Record<string, TodaySession[]> };
+      })
+      .then(({ plan }) => { if (!controller.signal.aborted) setSessions(plan[today] ?? []); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [hasExam, today, attempt]);
+  const task = sessions?.find((item) => item.status === "open");
+  const markDone = async () => {
+    if (!task || saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/schedule/${task.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "done" }),
+      });
+      if (!res.ok) throw new Error();
+      setSessions((items) => items?.map((item) => item.id === task.id ? { ...item, status: "done" } : item) ?? []);
+    } catch {
+      pushToast({ title: "Couldn’t save", body: "Your task is still open. Tap again to retry." });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const start = () => {
+    if (!task) return;
+    if (task.kind === "review" && data?.cards.some((card) => card.chapterId === task.chapterId)) onReview(task.subjectId || null, task.chapterId || null);
+    else if (task.kind === "revision") onReRead(task.subjectId || null, task.chapterId || null);
+    else if (task.chapterId && task.subjectId) onOpenChapter(task.subjectId, task.chapterId);
+    else onOpenCalendar();
+  };
+
+  return (
+    <section className="card mt-4 p-4 sm:p-5" aria-labelledby="next-study-session">
+      <p className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>TODAY</p>
+      <h2 className="mt-1 text-lg font-bold" id="next-study-session">{task ? "Your next study session" : hasExam ? "Today’s study plan" : "Get ready for your next exam"}</h2>
+      {!hasExam ? <>
+        <p className="mt-1 text-sm" style={{ color: "var(--ink-2)" }}>Pick your chapters and get a daily plan you can start right away.</p>
+        <button className="btn-primary mt-3 min-h-11 px-4 text-sm" onClick={onPlanExam}>Plan an exam</button>
+      </> : failed ? <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" role="alert">
+        <p>Couldn’t load today’s sessions.</p>
+        <button className="btn-primary min-h-11 px-4" onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}>Retry</button>
+      </div> : !sessions ? <p className="mt-2 text-sm" role="status">Loading today’s sessions…</p> : task ? <>
+        <p className="mt-1 break-words text-base font-medium">{task.title.replace(/^(Learn|Review(?: again)?|Final review):\s*/, "")}</p>
+        <p className="mt-1 text-sm" style={{ color: "var(--ink-2)" }}>{task.kind === "learn" ? "Learn" : task.kind === "review" ? "Review" : "Practice"}{task.estimateMin ? ` · about ${task.estimateMin} min` : ""} · {sessions.filter((item) => item.status === "open").length} left today</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button onClick={start} className="btn-primary inline-flex min-h-11 items-center gap-2 px-4 text-sm"><Play size={16} aria-hidden="true" /> Start</button>
+          <button onClick={() => void markDone()} disabled={saving} className="min-h-11 rounded-xl border px-4 text-sm font-semibold disabled:opacity-50" style={{ borderColor: "var(--border)" }}>Mark done</button>
+        </div>
+      </> : <p className="mt-1 text-sm" style={{ color: "var(--ink-2)" }}>{sessions.length ? "You’re done for today." : "No sessions scheduled today."}</p>}
+      {hasExam && <button onClick={onOpenCalendar} className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm font-semibold" aria-label="Today in Calendar"><CalendarDays size={16} aria-hidden="true" /> Today in Calendar <span aria-hidden="true">→</span></button>}
+    </section>
+  );
+}

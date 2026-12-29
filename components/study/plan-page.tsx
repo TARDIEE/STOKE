@@ -19,6 +19,7 @@ export default function PlanPage({ tab, setTab, plan, calendar }: {
   };
   calendar: {
     selectedDay: string | null;
+    onPlanExam: () => void;
     onSelectDay: (day: string) => void;
     onOpenChapter: (sid: string, cid: string) => void;
     onReview: (s?: string | null, c?: string | null) => void;
@@ -37,18 +38,18 @@ export default function PlanPage({ tab, setTab, plan, calendar }: {
     <div>
       <div className="inline-flex p-1 rounded-full" style={{ background: "var(--card)", border: "1px solid var(--border)" }} role="tablist" aria-label="Plan or calendar">
         <button
-          role="tab" aria-selected={active === "tasks"} onClick={() => pick("tasks")}
-          className={`px-4 py-1.5 rounded-full text-sm font-bold inline-flex items-center gap-1.5 ${active === "tasks" ? "text-white" : ""}`}
-          style={active === "tasks" ? { background: "#7c3aed" } : { color: "var(--ink-2)" }}
-        >
-          <ListChecks size={14} /> Tasks
-        </button>
-        <button
           role="tab" aria-selected={active === "calendar"} onClick={() => pick("calendar")}
           className={`px-4 py-1.5 rounded-full text-sm font-bold inline-flex items-center gap-1.5 ${active === "calendar" ? "text-white" : ""}`}
           style={active === "calendar" ? { background: "#7c3aed" } : { color: "var(--ink-2)" }}
         >
           <CalendarDays size={14} /> Calendar
+        </button>
+        <button
+          role="tab" aria-selected={active === "tasks"} onClick={() => pick("tasks")}
+          className={`px-4 py-1.5 rounded-full text-sm font-bold inline-flex items-center gap-1.5 ${active === "tasks" ? "text-white" : ""}`}
+          style={active === "tasks" ? { background: "#7c3aed" } : { color: "var(--ink-2)" }}
+        >
+          <ListChecks size={14} /> Tasks
         </button>
       </div>
       <div className="mt-4">

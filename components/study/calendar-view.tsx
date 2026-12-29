@@ -7,11 +7,12 @@ import { SessionRow } from "./shared";
 import Celebrate from "./celebrate";
 import TopicGuideModal from "./topic-guide-modal";
 import { parseItemTitle, progressKey } from "@/lib/topic-guides";
+import { SCOPED_EXAM_ID } from "@/lib/exam-plan";
 
 interface SchedItem {
   id: string; day: string; kind: "learn" | "review" | "revision";
   chapterId: string; subjectId: string; title: string;
-  status: "open" | "done"; completedAt: number | null;
+  status: "open" | "done"; completedAt: number | null; estimateMin?: number;
 }
 interface CatchUp { moves: { id: string; title: string; fromDay: string; toDay: string }[]; remaining: number; }
 interface ExamInfo { id: string; name: string; date: number; daysLeft: number; }
@@ -35,7 +36,7 @@ async function requireOk(res: Response) {
   return res;
 }
 
-export default function CalendarView({ selectedDay, onSelectDay, onOpenChapter, onReview, onReRead }: { selectedDay: string | null; onSelectDay: (day: string) => void; onOpenChapter: (s: string, c: string) => void; onReview: (s?: string | null, c?: string | null) => void; onReRead: (s?: string | null, c?: string | null) => void }) {
+export default function CalendarView({ selectedDay, onSelectDay, onPlanExam, onOpenChapter, onReview, onReRead }: { selectedDay: string | null; onSelectDay: (day: string) => void; onPlanExam: () => void; onOpenChapter: (s: string, c: string) => void; onReview: (s?: string | null, c?: string | null) => void; onReRead: (s?: string | null, c?: string | null) => void }) {
   const { data, pushToast } = useStudy();
   const [today, setToday] = useState(() => dayKey(Date.now()));
   useEffect(() => {
@@ -172,10 +173,18 @@ export default function CalendarView({ selectedDay, onSelectDay, onOpenChapter, 
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">Calendar</h1>
-      <p className="text-sm" style={{ color: "var(--ink-2)" }}>Your chapter plan, day by day, counting down to the exam.</p>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-bold">Calendar</h1>
+          <p className="text-sm" style={{ color: "var(--ink-2)" }}>{exam?.name ? `${exam.name} · ${exam.daysLeft} days to go` : "See what to study each day, right up to your exam."}</p>
+        </div>
+        <button className="btn-primary min-h-11 px-4 py-2 text-sm" onClick={onPlanExam}>{exam?.id === SCOPED_EXAM_ID ? "Update plan" : "Plan an exam"}</button>
+      </div>
 
-      {cal && !exam && <ExamSetup onSaved={load} />}
+      {cal && !exam && <details className="mt-3">
+        <summary className="cursor-pointer py-2 text-sm font-semibold">Use an exam template instead</summary>
+        <ExamSetup onSaved={load} />
+      </details>}
       {loadError ? (
         <div className="card mt-3 flex flex-wrap items-center gap-2 p-3" role="alert">
           <span className="flex-1 text-sm">{loadError}</span>
@@ -233,15 +242,15 @@ export default function CalendarView({ selectedDay, onSelectDay, onOpenChapter, 
                 <li key={item.id} className="flex flex-wrap items-center gap-2 rounded-xl border p-2" style={{ borderColor: "var(--border)", background: "var(--bg)" }}>
                   <button type="button" role="checkbox" aria-checked={false} aria-label={`Mark ${item.title} done`} onClick={() => void toggleSched(item)} disabled={pendingIds.includes(item.id)} className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg disabled:opacity-50"><span aria-hidden="true" className="h-5 w-5 rounded border" style={{ borderColor: "var(--ink-2)" }} /></button>
                   <div className="min-w-0 flex-1 basis-36">
-                    <span className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>{label}</span>
-                    <p className="break-words text-sm font-medium">{item.title.replace(/^(Learn|Review):\s*/, "")}</p>
+                    <span className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>{label}{item.estimateMin ? ` · ${item.estimateMin} min` : ""}</span>
+                    <p className="break-words text-sm font-medium">{item.title.replace(/^(Learn|Review(?: again)?|Final review):\s*/, "")}</p>
                   </div>
                   <button type="button" className="btn-primary ml-auto min-h-11 shrink-0 px-3 text-sm" onClick={() => {
-                    if (item.kind === "review") onReview(item.subjectId || null, item.chapterId || null);
+                    if (item.kind === "review" && data?.cards.some((card) => card.chapterId === item.chapterId)) onReview(item.subjectId || null, item.chapterId || null);
                     else if (item.kind === "revision") onReRead(item.subjectId || null, item.chapterId || null);
                     else if (chapter) onOpenChapter(chapter.subjectId, chapter.id);
                     else setShowDay(true);
-                  }}>{item.kind === "review" ? "Review cards" : item.kind === "revision" ? "Start focus" : chapter ? "Open chapter" : "View task"}</button>
+                  }}>{item.kind === "review" && data?.cards.some((card) => card.chapterId === item.chapterId) ? "Review cards" : item.kind === "revision" ? "Start focus" : chapter ? "Open chapter" : "View task"}</button>
                 </li>
               );
             })}
@@ -257,10 +266,10 @@ export default function CalendarView({ selectedDay, onSelectDay, onOpenChapter, 
             <div className="font-bold">{cursor.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</div>
             <button onClick={() => stepMonth(1)} className="min-h-11 min-w-11 rounded-lg" style={{ border: "1px solid var(--border)" }} aria-label="Next month">→</button>
           </div>
-          {exam && (
+          {exam && exam.id !== SCOPED_EXAM_ID && (
             <div className="flex flex-wrap gap-2">
               <button onClick={loadSyllabus} disabled={busy} className="min-h-11 text-xs font-bold px-3 py-1.5 rounded-lg disabled:opacity-50" style={{ border: "1px solid var(--border)" }}>Load {exam.name} syllabus</button>
-              <button onClick={rebuild} disabled={busy} className="min-h-11 text-xs font-bold px-3 py-1.5 rounded-lg disabled:opacity-50" style={{ background: "var(--primary-bg)", color: "#6D28D9" }}>Rebuild plan</button>
+              <button onClick={rebuild} disabled={busy} className="min-h-11 text-xs font-bold px-3 py-1.5 rounded-lg disabled:opacity-50" style={{ background: "var(--primary-bg)", color: "#6D28D9" }}>Update schedule</button>
             </div>
           )}
         </div>
@@ -634,7 +643,7 @@ function Battery({ total, done }: { total: number; done: number }) {
 }
 
 function shortTitle(t: string) {
-  return t.replace(/^(Learn|Review):\s*/, "").split("·").pop()?.trim() ?? t;
+  return t.replace(/^(Learn|Review(?: again)?|Final review):\s*/, "").split("·").pop()?.trim() ?? t;
 }
 
 /** Live ticking deadline countdown — days, hours, minutes, seconds. */

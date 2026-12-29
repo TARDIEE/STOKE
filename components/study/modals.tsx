@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CalendarDays, Check, Circle, Layers, Shapes, Sparkles, Timer, Zap, BookOpen, X } from "lucide-react";
-import { requestNotificationPermission, useStudy, type Flashcard } from "@/lib/study-store";
+import { useStudy, type Flashcard } from "@/lib/study-store";
 import { extractBookText, type BookText } from "@/lib/pdf-book";
 import { Modal, type View } from "./shared";
 import { PremiumLockPanel } from "./premium-gate";
@@ -255,9 +255,9 @@ export function CardModal({ editId, subjectId, chapterId, close, inline }: { edi
   const [tags, setTags] = useState((existing?.tags ?? []).join(", "));
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const chapters = (data?.chapters ?? []).filter((c) => c.subjectId === sid);
-  useEffect(() => { if (!cid && chapters[0]) setCid(chapters[0].id); }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!data) return null;
   const activeChapter = chapters.find((c) => c.id === cid) ?? chapters[0];
+  const currentChapterId = activeChapter?.id ?? "";
   const body = (
     <>
       <h3 className="font-bold text-lg">{existing ? "Edit flashcard" : "New flashcard"}</h3>
@@ -267,19 +267,19 @@ export function CardModal({ editId, subjectId, chapterId, close, inline }: { edi
             <>
               <AiGenerator
             topicDefault={activeChapter ? `${data.subjects.find((s) => s.id === sid)?.name ?? ""} — ${activeChapter.name}` : ""}
-            chapterId={cid}
-            sourceNotes={chapters.find((c) => c.id === cid)?.notes}
+            chapterId={currentChapterId}
+            sourceNotes={activeChapter?.notes}
             onAdd={(cards) => {
-              addCards(cards.map((c) => ({ subjectId: sid, chapterId: cid || chapters[0]?.id || "", front: c.front, back: c.back, tags: ["ai"], notes: "" })));
+              addCards(cards.map((c) => ({ subjectId: sid, chapterId: currentChapterId, front: c.front, back: c.back, tags: ["ai"], notes: "" })));
               pushToast({ title: `${cards.length} AI cards added`, body: "Scheduled for review today." });
               close();
             }}
           />
           <BulkChapterButton
-            chapterId={cid || chapters[0]?.id || ""}
+            chapterId={currentChapterId}
             chapterName={activeChapter?.name ?? ""}
             onAdd={(cards, info) => {
-              addCards(cards.map((c) => ({ subjectId: sid, chapterId: cid || chapters[0]?.id || "", front: c.front, back: c.back, tags: ["ai"], notes: "" })));
+              addCards(cards.map((c) => ({ subjectId: sid, chapterId: currentChapterId, front: c.front, back: c.back, tags: ["ai"], notes: "" })));
               pushToast({
                 title: `${cards.length} AI cards added`,
                 body: info.failed > 0
@@ -298,8 +298,8 @@ export function CardModal({ editId, subjectId, chapterId, close, inline }: { edi
       <label className="text-xs font-medium block mt-3">Front — question<textarea value={front} onChange={(e) => setFront(e.target.value)} rows={2} placeholder="Write your question…" className="w-full mt-1 px-3 py-2 rounded-xl text-sm" style={{ border: "1px solid var(--border)", background: "var(--bg)" }} aria-label="Card front" /></label>
       <label className="text-xs font-medium block mt-2">Back — answer<textarea value={back} onChange={(e) => setBack(e.target.value)} rows={2} placeholder="Write your answer…" className="w-full mt-1 px-3 py-2 rounded-xl text-sm" style={{ border: "1px solid var(--border)", background: "var(--bg)" }} aria-label="Card back" /></label>
       <div className="grid grid-cols-2 gap-2 mt-2">
-        <label className="text-xs flex flex-col gap-1">Subject<select value={sid} onChange={(e) => setSid(e.target.value)} className="px-2 py-2 rounded-xl text-sm" style={{ border: "1px solid var(--border)", background: "var(--bg)" }} aria-label="Subject">{data.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        <label className="text-xs flex flex-col gap-1">Chapter<select value={cid} onChange={(e) => setCid(e.target.value)} className="px-2 py-2 rounded-xl text-sm" style={{ border: "1px solid var(--border)", background: "var(--bg)" }} aria-label="Chapter">{chapters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label className="text-xs flex flex-col gap-1">Subject<select value={sid} onChange={(e) => { setSid(e.target.value); setCid(""); }} className="px-2 py-2 rounded-xl text-sm" style={{ border: "1px solid var(--border)", background: "var(--bg)" }} aria-label="Subject">{data.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label className="text-xs flex flex-col gap-1">Chapter<select value={currentChapterId} onChange={(e) => setCid(e.target.value)} className="px-2 py-2 rounded-xl text-sm" style={{ border: "1px solid var(--border)", background: "var(--bg)" }} aria-label="Chapter">{chapters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       </div>
       <label className="text-xs font-medium block mt-2">Tags<input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="comma, separated" className="w-full mt-1 px-3 py-2 rounded-xl text-sm" style={{ border: "1px solid var(--border)", background: "var(--bg)" }} aria-label="Tags" /></label>
       <label className="text-xs font-medium block mt-2">Extra notes (formula, diagram notes)<input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" className="w-full mt-1 px-3 py-2 rounded-xl text-sm" style={{ border: "1px solid var(--border)", background: "var(--bg)" }} aria-label="Extra notes" /></label>
@@ -307,7 +307,7 @@ export function CardModal({ editId, subjectId, chapterId, close, inline }: { edi
         <button onClick={close} className="flex-1 py-2.5 text-sm font-semibold rounded-xl" style={{ border: "1px solid var(--border)" }}>Cancel</button>
         <button onClick={() => {
           if (!front.trim() || !back.trim() || !sid) { pushToast({ title: "Add a question, answer and subject" }); return; }
-          const payload = { subjectId: sid, chapterId: cid || chapters[0]?.id || "", front: front.trim(), back: back.trim(), tags: tags.split(",").map((t) => t.trim()).filter(Boolean), notes: notes.trim() };
+          const payload = { subjectId: sid, chapterId: currentChapterId, front: front.trim(), back: back.trim(), tags: tags.split(",").map((t) => t.trim()).filter(Boolean), notes: notes.trim() };
           if (existing) updateCard(existing.id, payload); else addCard(payload);
           pushToast({ title: "Flashcard saved", body: "Review scheduled for today." });
           close();
@@ -359,164 +359,39 @@ export function ChapterModal({ subjectId, close }: { subjectId: string; close: (
   );
 }
 
-export function Onboarding({ step, setStep }: { step: number; setStep: (n: number) => void }) {
-  const { data, updateUser, updatePomo, setOnboarded, addSubject, pushToast, refresh } = useStudy();
-  const [name, setName] = useState(data?.user.name && data.user.name !== "Student" ? data.user.name : "");
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [exams, setExams] = useState<{ id: string; name: string; region: string; tagline: string; subjects: string[]; chapters: number; country: string; level: string; grade: number | null }[]>([]);
-  const [countries, setCountries] = useState<{ id: string; name: string; flag: string }[]>([]);
-  const [country, setCountry] = useState("");
-  const [countryError, setCountryError] = useState<string | null>(null);
-  const [examId, setExamId] = useState("");
-  const [examDate, setExamDate] = useState("");
-  const [examError, setExamError] = useState<string | null>(null);
-  const presets = ["Mathematics", "Physics", "Chemistry", "Biology", "Computer Science", "English"];
-  const LAST = 5;
-  useEffect(() => {
-    fetch("/api/exams").then((r) => r.json()).then((b) => {
-      setExams(b.exams);
-      if (Array.isArray(b.countries)) setCountries(b.countries);
-    }).catch(() => {});
-  }, []);
-  if (!data) return null;
-  const visibleExams = country ? exams.filter((e) => e.country === country) : exams;
-  const finish = async () => {
-    // Save the country first — it decides the exam list everywhere.
-    if (country) updateUser({ country });
-    // If an exam was chosen, save it and replace the demo subjects with the exam syllabus.
-    if (examId) {
-      const exam = exams.find((e) => e.id === examId);
-      const ts = examDate ? new Date(examDate + "T00:00:00").getTime() : 0;
-      updateUser({ examId, examName: exam?.name ?? examId, examDate: ts > Date.now() ? ts : 0 });
-      if (examId !== "custom") {
-        try {
-          await fetch("/api/syllabus/load", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ examId }) });
-          await fetch("/api/schedule/rebuild", { method: "POST" });
-        } catch { /* ignore */ }
-      }
-    }
-    // Persist onboarding BEFORE refreshing, so the fresh pull can't resurrect it.
+export function Onboarding({ onDone }: { onDone: (startPlan: boolean) => void }) {
+  const { refresh } = useStudy();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const open = async (startPlan: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
     try {
-      await fetch("/api/settings", {
+      const res = await fetch("/api/settings", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ user: { onboarded: true } }),
       });
-    } catch { /* refresh below will retry */ }
-    setOnboarded();
-    pushToast({ title: `Let's make today count, ${name || data.user.name || "Student"}` });
-    // Re-pull fresh state (new syllabus included) instead of reloading the page,
-    // so a slow request can never strand the student on the login screen.
-    try {
+      if (!res.ok) throw new Error();
       await refresh();
+      onDone(startPlan);
     } catch {
-      window.location.reload();
+      setError("Couldn’t save your choice. Try again.");
+    } finally {
+      setBusy(false);
     }
   };
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label="Onboarding">
-      <div className="absolute inset-0" style={{ background: "rgba(15,10,31,.6)" }} />
-      <div className="card relative w-full max-w-md p-6 fade-in max-h-[92vh] overflow-auto">
-        <div className="flex gap-1.5">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="h-1.5 flex-1 rounded-full" style={{ background: i <= step ? "#7c3aed" : "var(--border)" }} />)}</div>
-        {step === 0 && (
-          <div className="mt-4"><h2 className="text-xl font-bold">Welcome to your study system.</h2>
-            <p className="text-sm mt-1" style={{ color: "var(--ink-2)" }}>Focus · Consistency · Memory · Progress. Open the app and immediately know what to study.</p>
-            <input value={name} onChange={(e) => { setName(e.target.value); if (e.target.value.trim()) setNameError(null); }} placeholder="Your name *" type="text" name="stoke-onboard-name" id="stoke-onboard-name" spellCheck={false} autoCorrect="off" autoCapitalize="words" className="w-full mt-3 px-3 py-2.5 rounded-xl text-sm" style={{ border: `1px solid ${nameError ? "#EF4444" : "var(--border)"}`, background: "var(--bg)" }} aria-label="Your name" autoComplete="given-name" />
-            {nameError ? <p className="text-xs font-semibold mt-1" style={{ color: "#EF4444" }} role="alert">{nameError}</p> : <p className="text-[11px] mt-1" style={{ color: "var(--ink-2)" }}>Required — you need a name to continue.</p>}
-          </div>
-        )}
-        {step === 1 && (
-          <div className="mt-4"><h2 className="text-xl font-bold">Which country are you studying in?</h2>
-            <p className="text-sm mt-1" style={{ color: "var(--ink-2)" }}>We show the classes and exams of your country — from school up to competitive exams.</p>
-            <div className="grid grid-cols-2 gap-2 mt-3">
-              {(countries.length ? countries : [{ id: "nepal", name: "Nepal", flag: "🇳🇵" }, { id: "india", name: "India", flag: "🇮🇳" }]).map((c) => (
-                <button key={c.id} onClick={() => { setCountry(c.id); setCountryError(null); setExamId(""); }}
-                  className={`p-3 rounded-xl text-left ${country === c.id ? "text-white" : ""}`}
-                  style={country === c.id ? { background: "#7c3aed" } : { border: "1px solid var(--border)" }}>
-                  <div className="text-2xl">{c.flag}</div>
-                  <div className="font-bold text-sm mt-1">{c.name}</div>
-                </button>
-              ))}
-            </div>
-            {countryError ? <p className="text-xs font-semibold mt-1" style={{ color: "#EF4444" }} role="alert">{countryError}</p> : <p className="text-[11px] mt-1" style={{ color: "var(--ink-2)" }}>More countries coming soon.</p>}
-          </div>
-        )}
-        {step === 2 && (
-          <div className="mt-4"><h2 className="text-xl font-bold">What are you preparing for?</h2>
-            <p className="text-sm mt-1" style={{ color: "var(--ink-2)" }}>Stoke plans your chapters against the exam deadline.</p>
-            <div className="grid grid-cols-2 gap-2 mt-3">
-              {visibleExams.map((e) => (
-                <button key={e.id} onClick={() => { setExamId(e.id); setExamError(null); setPicked(e.subjects); }}
-                  className={`p-2.5 rounded-xl text-left ${examId === e.id ? "text-white" : ""}`}
-                  style={examId === e.id ? { background: "#7c3aed" } : { border: "1px solid var(--border)" }}>
-                  <div className="font-bold text-sm">{e.name}</div>
-                  <div className="text-[11px] opacity-80">{e.region}</div>
-                  <div className="text-[11px] opacity-80">{e.grade ? `Class ${e.grade} · ` : ""}{e.chapters} chapters</div>
-                </button>
-              ))}
-              <button onClick={() => { setExamId("custom"); setExamError(null); }}
-                className={`p-2.5 rounded-xl text-left ${examId === "custom" ? "text-white" : ""}`}
-                style={examId === "custom" ? { background: "#7c3aed" } : { border: "1px solid var(--border)" }}>
-                <div className="font-bold text-sm">Other / Custom</div>
-                <div className="text-[11px] opacity-80">Just my subjects</div>
-              </button>
-            </div>
-            <label className="text-xs font-medium block mt-3">Exam date *
-              <input type="date" value={examDate} onChange={(e) => { setExamDate(e.target.value); setExamError(null); }} className="w-full mt-1 px-3 py-2.5 rounded-xl text-sm" style={{ border: `1px solid ${examError ? "#EF4444" : "var(--border)"}`, background: "var(--bg)" }} aria-label="Exam date" />
-            </label>
-            {examError && <p className="text-xs font-semibold mt-1" style={{ color: "#EF4444" }} role="alert">{examError}</p>}
-          </div>
-        )}
-        {step === 3 && (
-          <div className="mt-4"><h2 className="text-xl font-bold">What are you studying?</h2>
-            <div className="flex flex-wrap gap-2 mt-3">{presets.map((p) => (
-              <button key={p} onClick={() => setPicked((prev) => prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p])}
-                className={`px-3 py-1.5 rounded-full text-sm font-medium ${picked.includes(p) ? "text-white" : ""}`}
-                style={picked.includes(p) ? { background: "#7c3aed" } : { border: "1px solid var(--border)" }}>{p}</button>
-            ))}</div>
-          </div>
-        )}
-        {step === 4 && (
-          <div className="mt-4"><h2 className="text-xl font-bold">How do you like to focus?</h2>
-            <div className="grid grid-cols-3 gap-2 mt-3">
-              {[["25/5", 25, 5, 15], ["50/10", 50, 10, 20], ["Custom", 25, 5, 15]].map(([label, f, s, l]) => (
-                <button key={label as string} onClick={() => { updatePomo({ focusMin: f as number, shortMin: s as number, longMin: l as number }); updateUser({ focusPreset: label as string }); }}
-                  className={`p-3 rounded-xl text-sm font-bold ${data.user.focusPreset === label ? "text-white" : ""}`}
-                  style={data.user.focusPreset === label ? { background: "#7c3aed" } : { border: "1px solid var(--border)" }}>{label}<span className="block text-[11px] font-normal opacity-80">{f}/{s}</span></button>
-              ))}
-            </div>
-          </div>
-        )}
-        {step === 5 && (
-          <div className="mt-4"><h2 className="text-xl font-bold">Would you like study reminders?</h2>
-            <p className="text-sm" style={{ color: "var(--ink-2)" }}>Get a nudge at 8:00 AM and 7:00 PM when reviews are due.</p>
-            <button onClick={() => { updateUser({ reminders: !data.user.reminders }); if (!data.user.reminders) requestNotificationPermission(); }} className="btn-primary px-4 py-2 text-sm mt-3">{data.user.reminders ? "Reminders ON" : "Reminders OFF"}</button>
-          </div>
-        )}
-        <div className="flex gap-2 mt-5">
-          {step > 0 && <button onClick={() => setStep(step - 1)} className="px-4 py-2.5 text-sm rounded-xl" style={{ border: "1px solid var(--border)" }}>Back</button>}
-          <button onClick={() => {
-            // Step 0 cannot be skipped without a name.
-            if (step === 0) {
-              if (!name.trim()) { setNameError("Please enter your name to continue."); return; }
-              updateUser({ name: name.trim() });
-            }
-            // Step 1 requires a country (decides the exam list).
-            if (step === 1) {
-              if (!country) { setCountryError("Pick your country to continue."); return; }
-            }
-            // Step 2 requires an exam + a future date (custom needs the date too for the countdown).
-            if (step === 2) {
-              if (!examId) { setExamError("Pick the exam you're preparing for."); return; }
-              const ts = examDate ? new Date(examDate + "T00:00:00").getTime() : 0;
-              if (!ts || ts <= Date.now()) { setExamError("Pick your exam date so Stoke can count down."); return; }
-            }
-            if (step === 3 && !examId) picked.forEach((p) => { if (!data.subjects.some((s) => s.name === p)) addSubject(p, "", "#7C3AED"); });
-            if (step < LAST) setStep(step + 1);
-            else finish();
-          }} className="btn-primary flex-1 py-2.5 text-sm">{step < LAST ? "Continue" : "Go to dashboard"}</button>
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black/55 p-4" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+      <section className="card w-full max-w-md p-5 sm:p-6">
+        <h2 className="text-xl font-bold" id="welcome-title">What are you studying for?</h2>
+        <p className="mt-2 text-sm" style={{ color: "var(--ink-2)" }}>Pick the chapters on your next exam and turn them into a daily study plan.</p>
+        {error && <p className="mt-2 text-sm" role="alert">{error}</p>}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button className="btn-primary min-h-11 flex-1 px-4 text-sm disabled:opacity-50" disabled={busy} onClick={() => void open(true)}>Plan an exam</button>
+          <button className="min-h-11 rounded-xl border px-4 text-sm font-semibold" style={{ borderColor: "var(--border)" }} disabled={busy} onClick={() => void open(false)}>Explore first</button>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

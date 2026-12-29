@@ -16,16 +16,17 @@ import ReviewsView from "./study/reviews-view";
 import PomodoroView from "./study/pomodoro-view";
 import ProfileView from "./study/profile-view";
 import PlanPage, { type PlanTab } from "./study/plan-page";
+import ExamPlanner from "./study/exam-planner";
 import {
   CardModal, ChapterModal, Onboarding, QuickAdd, SearchOverlay, SubjectModal,
 } from "./study/modals";
 
 const NAV: { id: View; label: string; icon: LucideIcon }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "plan", label: "Today's Plan", icon: ListChecks },
+  { id: "dashboard", label: "Today", icon: LayoutDashboard },
+  { id: "plan", label: "Plan", icon: ListChecks },
   { id: "study", label: "Study", icon: BookOpen },
   { id: "reviews", label: "Review", icon: RotateCcw },
-  { id: "pomodoro", label: "Pomodoro", icon: Timer },
+  { id: "pomodoro", label: "Focus", icon: Timer },
   { id: "profile", label: "Profile", icon: UserRound },
 ];
 const MOBILE_NAV: View[] = ["dashboard", "plan", "study", "reviews", "pomodoro"];
@@ -89,7 +90,8 @@ export default function StudyApp() {
   const [reviewFilter, setReviewFilter] = useState<string | null>(null);
   const [planTab, setPlanTab] = useState<PlanTab>("tasks");
   const [calendarDay, setCalendarDay] = useState<string | null>(null);
-  const [onboardStep, setOnboardStep] = useState(0);
+  const [showExamPlanner, setShowExamPlanner] = useState(false);
+  const [calendarRevision, setCalendarRevision] = useState(0);
   const [routeReady, setRouteReady] = useState(false);
 
   // Section history: record every section AND popup in browser history so the
@@ -115,12 +117,12 @@ export default function StudyApp() {
         setShowAnswer(false);
       }
       if (id === "study") setChapterSel(null);
-      if (id === "plan") setPlanTab("tasks");
+      if (id === "plan") setPlanTab("calendar");
       try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* ignore */ }
       return;
     }
     setView(id);
-    if (id === "plan") setPlanTab("tasks");
+    if (id === "plan") setPlanTab("calendar");
   };
 
   useEffect(() => {
@@ -252,6 +254,12 @@ export default function StudyApp() {
   };
 
   const openTodayCalendar = () => { setCalendarDay(dayKey(Date.now())); setPlanTab("calendar"); setView("plan"); };
+  const openExamPlanner = () => setShowExamPlanner(true);
+  const onExamSaved = () => {
+    setShowExamPlanner(false);
+    setCalendarRevision((value) => value + 1);
+    openTodayCalendar();
+  };
   const openSubject = (id: string) => { setSubjectSel(id); setChapterSel(null); setView("study"); };
   const openChapter = (sid: string, cid: string) => { setSubjectSel(sid); setChapterSel(cid); setView("study"); };
   /** Start a 25-min re-read Pomodoro: revise what was already read. */
@@ -297,12 +305,13 @@ export default function StudyApp() {
           onBack={() => { try { window.history.back(); } catch { /* ignore */ } }}
         />
         <main className="max-w-5xl mx-auto px-4 md:px-8 pt-4 page-enter" key={view + (chapterSel || "") + (subjectSel || "")}>
-          {view === "dashboard" && <Dashboard onReview={startReview} go={goTab} onOpenChapter={openChapter} onOpenCalendar={openTodayCalendar} />}
+          {view === "dashboard" && <Dashboard onReview={startReview} onReRead={startReRead} go={goTab} onOpenChapter={openChapter} onOpenCalendar={openTodayCalendar} onPlanExam={openExamPlanner} />}
           {view === "plan" && (
             <PlanPage
+              key={calendarRevision}
               tab={planTab} setTab={setPlanTab}
               plan={{ onReview: startReview, go: goTab, onOpenChapter: openChapter }}
-              calendar={{ selectedDay: calendarDay, onSelectDay: setCalendarDay, onOpenChapter: openChapter, onReview: startReview, onReRead: startReRead }}
+              calendar={{ selectedDay: calendarDay, onSelectDay: setCalendarDay, onPlanExam: openExamPlanner, onOpenChapter: openChapter, onReview: startReview, onReRead: startReRead }}
             />
           )}
           {view === "study" && <StudyView subjectSel={subjectSel} chapterSel={chapterSel} setSubjectSel={setSubjectSel} setChapterSel={setChapterSel} onReview={startReview} go={goTab} onOpenChapter={openChapter} onAddSubject={() => openSheet({ name: "subject" })} onAddCard={(s, c) => openSheet({ name: "card", subjectId: s, chapterId: c })} onAddChapter={(s) => openSheet({ name: "chapter", subjectId: s })} />}
@@ -319,7 +328,7 @@ export default function StudyApp() {
         {MOBILE_NAV.map((id) => {
           const n = NAV.find((x) => x.id === id)!;
           const isActive = view === id;
-          const label = id === "dashboard" ? "Home" : id === "plan" ? "Plan" : n.label;
+          const label = n.label;
           return (
             <button key={id} onClick={() => goTab(id)} className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] px-2 py-1 rounded-xl text-[10px] font-bold transition-all ${isActive ? "nav-active scale-105" : "active:scale-95"}`} style={!isActive ? { color: "var(--ink-2)" } : undefined}>
               <div className="relative">
@@ -351,7 +360,8 @@ export default function StudyApp() {
       {sheet?.name === "card" && <CardModal editId={sheet.editId} subjectId={sheet.subjectId} chapterId={sheet.chapterId} close={closeSheet} />}
       {sheet?.name === "subject" && <SubjectModal close={closeSheet} />}
       {sheet?.name === "chapter" && <ChapterModal subjectId={sheet.subjectId} close={closeSheet} />}
-      {!data.user.onboarded && <Onboarding step={onboardStep} setStep={setOnboardStep} />}
+      {!data.user.onboarded && <Onboarding onDone={(plan) => { if (plan) openExamPlanner(); }} />}
+      {showExamPlanner && <ExamPlanner onClose={() => setShowExamPlanner(false)} onSaved={onExamSaved} />}
     </div>
   );
 }
