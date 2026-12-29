@@ -15,7 +15,7 @@ function webAppUrl(): string {
 
 export default function Home() {
   const uri = webAppUrl();
-  const webview = useRef<WebView>(null);
+  const webview = useRef<WebView<object>>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -58,7 +58,7 @@ export default function Home() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: "#7c3aed" }} edges={["top", "left", "right", "bottom"]}>
-      <WebView
+      <WebView<object>
         ref={webview}
         source={{ uri }}
         style={{ flex: 1 }}
