@@ -13,6 +13,7 @@ interface SchedItem {
   chapterId: string; subjectId: string; title: string;
   status: "open" | "done"; completedAt: number | null;
 }
+interface CatchUp { moves: { id: string; title: string; fromDay: string; toDay: string }[]; remaining: number; }
 interface ExamInfo { id: string; name: string; date: number; daysLeft: number; }
 interface ExamOpt { id: string; name: string; region: string; tagline: string; typicalMonth: string; subjects: string[]; chapters: number; hours: number; country: string; level: string; grade: number | null; }
 interface CalData {
@@ -34,14 +35,26 @@ async function requireOk(res: Response) {
   return res;
 }
 
-export default function CalendarView({ onOpenChapter, onReview, onReRead }: { onOpenChapter: (s: string, c: string) => void; onReview: (s?: string | null, c?: string | null) => void; onReRead: (s?: string | null, c?: string | null) => void }) {
+export default function CalendarView({ selectedDay, onSelectDay, onOpenChapter, onReview, onReRead }: { selectedDay: string | null; onSelectDay: (day: string) => void; onOpenChapter: (s: string, c: string) => void; onReview: (s?: string | null, c?: string | null) => void; onReRead: (s?: string | null, c?: string | null) => void }) {
   const { data, pushToast } = useStudy();
-  const [cursor, setCursor] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
-  const [selDay, setSelDay] = useState<string | null>(null);
+  const [today, setToday] = useState(() => dayKey(Date.now()));
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(dayKey(Date.now())), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const day = selectedDay ?? today;
+  const selectedDate = useMemo(() => new Date(day + "T12:00:00"), [day]);
+  const cursor = useMemo(() => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1), [selectedDate]);
+  const [showDay, setShowDay] = useState(false);
+  const [showMonth, setShowMonth] = useState(false);
+  const selectDay = (date: Date) => { setShowDay(false); onSelectDay(dayKey(date.getTime())); };
+  const stepDay = (step: number) => selectDay(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate() + step));
+  const stepMonth = (step: number) => selectDay(new Date(cursor.getFullYear(), cursor.getMonth() + step, 1));
   const [snapshot, setCal] = useState<CalData | null>(null);
   const [loadState, setLoadState] = useState<{ month: string; error?: string } | null>(null);
   const [pendingIds, setPendingIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [catchUp, setCatchUp] = useState<CatchUp | null>(null);
   const latest = useRef(0);
   const activeMonth = useRef("");
   const monthParam = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`;
@@ -51,21 +64,21 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
   const load = useCallback(async () => {
     if (activeMonth.current !== monthParam) return;
     const request = ++latest.current;
-    setLoadState({ month: monthParam });
     try {
       const res = await requireOk(await fetch(`/api/schedule?month=${monthParam}`));
       const next: CalData = await res.json();
-      if (request === latest.current) setCal(next);
+      if (request === latest.current) { setCal(next); setLoadState(null); }
     } catch {
       if (request === latest.current) setLoadState({ month: monthParam, error: "Couldn’t load this calendar. Check your connection and try again." });
     }
   }, [monthParam]);
 
+  const stopLoading = useCallback(() => { latest.current++; activeMonth.current = ""; }, []);
   useEffect(() => {
     activeMonth.current = monthParam;
-    void load();
-    return () => { latest.current++; activeMonth.current = ""; };
-  }, [load, monthParam]);
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => { window.clearTimeout(timer); stopLoading(); };
+  }, [load, monthParam, stopLoading]);
 
   const cells: (Date | null)[] = useMemo(() => {
     const y = cursor.getFullYear(), mo = cursor.getMonth();
@@ -77,9 +90,11 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
   }, [cursor]);
 
   const maxSec = Math.max(1, ...Object.values(cal?.perDay ?? {}).map((v) => v.sec));
-  const selPlan = selDay ? cal?.plan[selDay] ?? [] : [];
-  const selStat = selDay ? cal?.perDay[selDay] : null;
-  const selSessions = selDay && data ? data.sessions.filter((s) => dayKey(s.start) === selDay) : [];
+  const selPlan = cal?.plan[day] ?? [];
+  const selStat = cal?.perDay[day];
+  const selSessions = data?.sessions.filter((s) => dayKey(s.start) === day) ?? [];
+  const openTasks = selPlan.filter((item) => item.status === "open");
+  const doneTasks = selPlan.length - openTasks.length;
   const exam = cal?.exam ?? (data && data.user.examDate ? { id: data.user.examId, name: data.user.examName, date: data.user.examDate, daysLeft: 0 } : null);
 
   const toggleSched = async (it: SchedItem) => {
@@ -114,12 +129,25 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
     finally { setBusy(false); }
   };
 
-  const reschedule = () => changePlan(async () => {
-    const res = await requireOk(await fetch("/api/schedule/reschedule", { method: "POST" }));
-    const body = await res.json();
-    pushToast({ title: body.moved ? `${body.moved} missed plan${body.moved > 1 ? "s" : ""} pushed forward` : "Nothing missed — calendar is on track" });
-    await load();
+  const previewReschedule = () => changePlan(async () => {
+    const res = await requireOk(await fetch("/api/schedule/reschedule"));
+    setCatchUp(await res.json());
   });
+  const applyReschedule = () => {
+    if (!catchUp?.moves.length) return;
+    void changePlan(async () => {
+      const res = await fetch("/api/schedule/reschedule", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ moves: catchUp.moves.map(({ id, fromDay, toDay }) => [id, fromDay, toDay]) }),
+      });
+      if (res.status === 409) setCatchUp(null);
+      await requireOk(res);
+      const body = await res.json();
+      setCatchUp(null);
+      pushToast({ title: `${body.moved} missed task${body.moved === 1 ? "" : "s"} moved`, body: body.remaining ? `${body.remaining} still need a day before the exam.` : undefined });
+      await load();
+    });
+  };
 
   const rebuild = () => {
     if (!confirm("Rebuild the whole chapter plan from your syllabus and deadline? Completed items stay done.")) return;
@@ -159,18 +187,75 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
         <div className="card p-4 mt-3 flex flex-col items-start gap-3 fade-in sm:flex-row sm:items-center" style={{ borderColor: "#EF4444" }}>
           <div className="text-sm flex-1">
             <b>{cal!.missed} plan item{cal!.missed > 1 ? "s" : ""} missed.</b>
-            <span style={{ color: "var(--ink-2)" }}> Push them forward and the calendar re-deals them from tomorrow.</span>
+            <span style={{ color: "var(--ink-2)" }}> Preview new dates from tomorrow, without scheduling study on or after the exam.</span>
           </div>
-          <button onClick={reschedule} disabled={busy} className="btn-primary min-h-11 px-4 py-2 text-sm shrink-0 disabled:opacity-50">Push missed forward</button>
+          <button onClick={previewReschedule} disabled={busy} className="btn-primary min-h-11 px-4 py-2 text-sm shrink-0 disabled:opacity-50">Preview catch-up</button>
         </div>
       )}
 
-      <div className="card p-4 mt-3">
+      {catchUp && <section className="card mt-3 p-4" aria-labelledby="catch-up-title">
+        <h2 className="font-bold" id="catch-up-title">Catch-up preview</h2>
+        {catchUp.moves.length ? <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto text-sm">
+          {catchUp.moves.map((move) => <li key={move.id} className="break-words rounded-lg border p-2" style={{ borderColor: "var(--border)" }}>
+            <span className="font-medium">{move.title}</span>{" → "}{new Date(move.toDay + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+          </li>)}
+        </ul> : <p className="mt-2 text-sm">{catchUp.remaining ? "There are no free slots before the exam." : "No missed tasks to move."}</p>}
+        {catchUp.remaining > 0 && <p className="mt-2 text-sm">{catchUp.remaining} task{catchUp.remaining === 1 ? "" : "s"} will stay on the original date.</p>}
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button className="min-h-11 rounded-lg border px-3 text-sm font-semibold" style={{ borderColor: "var(--border)" }} onClick={() => setCatchUp(null)} disabled={busy}>Close preview</button>
+          {catchUp.moves.length > 0 && <button className="btn-primary min-h-11 px-3 text-sm disabled:opacity-50" onClick={applyReschedule} disabled={busy}>Move {catchUp.moves.length} task{catchUp.moves.length === 1 ? "" : "s"}</button>}
+        </div>
+      </section>}
+
+      <section aria-labelledby="calendar-agenda" className="card mt-3 p-3 sm:p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 id="calendar-agenda" className="font-bold">{day === today ? "Today’s agenda" : "Day agenda"}</h2>
+            <p className="text-sm" style={{ color: "var(--ink-2)" }}>{selectedDate.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</p>
+          </div>
+          <button className="min-h-11 rounded-lg px-3 text-sm font-semibold" style={{ background: "var(--primary-bg)" }} onClick={() => { setShowDay(false); onSelectDay(today); }}>Today</button>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button className="min-h-11 min-w-11 rounded-lg border" style={{ borderColor: "var(--border)" }} aria-label="Previous day" onClick={() => stepDay(-1)}>←</button>
+          <button className="min-h-11 min-w-11 rounded-lg border" style={{ borderColor: "var(--border)" }} aria-label="Next day" onClick={() => stepDay(1)}>→</button>
+          <button className="min-h-11 rounded-lg px-3 text-sm font-semibold md:hidden" style={{ background: "var(--primary-bg)" }} aria-expanded={showMonth} aria-controls="calendar-month" onClick={() => setShowMonth((v) => !v)}>{showMonth ? "Hide month" : "Show month"}</button>
+          {cal && <button className="min-h-11 px-2 text-sm font-semibold underline underline-offset-4" onClick={() => setShowDay(true)}>Day details</button>}
+        </div>
+        {cal && <>
+          {selPlan.length > 0 ? (
+            <p className="mt-2 text-sm" role="status" style={{ color: "var(--ink-2)" }}>{doneTasks} of {selPlan.length} complete</p>
+          ) : <p className="mt-2 text-sm" style={{ color: "var(--ink-2)" }}>Nothing scheduled for this day. Open Day details to move a chapter here.</p>}
+          {openTasks.length > 0 && <ul className="mt-2 grid gap-2">
+            {openTasks.map((item) => {
+              const chapter = data?.chapters.find((c) => c.id === item.chapterId);
+              const label = item.kind === "review" ? "Spaced review" : item.kind === "revision" ? "Revision" : "Learn";
+              return (
+                <li key={item.id} className="flex flex-wrap items-center gap-2 rounded-xl border p-2" style={{ borderColor: "var(--border)", background: "var(--bg)" }}>
+                  <button type="button" role="checkbox" aria-checked={false} aria-label={`Mark ${item.title} done`} onClick={() => void toggleSched(item)} disabled={pendingIds.includes(item.id)} className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg disabled:opacity-50"><span aria-hidden="true" className="h-5 w-5 rounded border" style={{ borderColor: "var(--ink-2)" }} /></button>
+                  <div className="min-w-0 flex-1 basis-36">
+                    <span className="text-xs font-semibold" style={{ color: "var(--ink-2)" }}>{label}</span>
+                    <p className="break-words text-sm font-medium">{item.title.replace(/^(Learn|Review):\s*/, "")}</p>
+                  </div>
+                  <button type="button" className="btn-primary ml-auto min-h-11 shrink-0 px-3 text-sm" onClick={() => {
+                    if (item.kind === "review") onReview(item.subjectId || null, item.chapterId || null);
+                    else if (item.kind === "revision") onReRead(item.subjectId || null, item.chapterId || null);
+                    else if (chapter) onOpenChapter(chapter.subjectId, chapter.id);
+                    else setShowDay(true);
+                  }}>{item.kind === "review" ? "Review cards" : item.kind === "revision" ? "Start focus" : chapter ? "Open chapter" : "View task"}</button>
+                </li>
+              );
+            })}
+          </ul>}
+          {selPlan.length > 0 && openTasks.length === 0 && <p className="mt-2 font-medium">You’ve finished everything planned for this day.</p>}
+        </>}
+      </section>
+
+      <div id="calendar-month" className={`card mt-3 p-3 sm:p-4 ${showMonth ? "" : "hidden md:block"}`}>
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="min-h-11 min-w-11 rounded-lg" style={{ border: "1px solid var(--border)" }} aria-label="Previous month">←</button>
+            <button onClick={() => stepMonth(-1)} className="min-h-11 min-w-11 rounded-lg" style={{ border: "1px solid var(--border)" }} aria-label="Previous month">←</button>
             <div className="font-bold">{cursor.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</div>
-            <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="min-h-11 min-w-11 rounded-lg" style={{ border: "1px solid var(--border)" }} aria-label="Next month">→</button>
+            <button onClick={() => stepMonth(1)} className="min-h-11 min-w-11 rounded-lg" style={{ border: "1px solid var(--border)" }} aria-label="Next month">→</button>
           </div>
           {exam && (
             <div className="flex flex-wrap gap-2">
@@ -192,11 +277,11 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
             const done = dayPlan.length - open;
             const intensity = v ? Math.min(1, v.sec / maxSec) : 0;
             const bg = intensity === 0 ? "var(--bg)" : `rgba(124,58,237,${0.15 + intensity * 0.75})`;
-            const isToday = k === dayKey(Date.now());
-            const isPast = k < dayKey(Date.now()) && open > 0;
+            const isToday = k === today;
+            const isPast = k < today && open > 0;
             return (
-              <button key={i} disabled={!cal} onClick={() => setSelDay(k)}
-                className="rounded-lg p-1 min-h-16 text-left overflow-hidden" style={{ background: bg, border: isToday ? "2px solid #7C3AED" : isPast ? "2px solid #EF4444" : selDay === k ? "2px solid #A78BFA" : "1px solid var(--border)" }}
+              <button key={i} disabled={!cal} onClick={() => selectDay(dt)} aria-pressed={day === k}
+                className="rounded-lg p-1 min-h-16 text-left overflow-hidden" style={{ background: bg, border: isToday ? "2px solid #7C3AED" : isPast ? "2px solid #EF4444" : day === k ? "2px solid #A78BFA" : "1px solid var(--border)" }}
                 aria-label={`${dt.toLocaleDateString()} ${dayPlan.length ? `${dayPlan.length} planned` : "nothing planned"}${v ? `, ${fmtDur(v.sec)} studied` : ""}`}>
                 <div className="flex items-center gap-1">
                   <span className="text-xs font-bold" style={{ color: intensity > 0.5 ? "#fff" : undefined }}>{dt.getDate()}</span>
@@ -220,14 +305,15 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
         <p className="text-[11px] mt-2" style={{ color: "var(--ink-2)" }}>Red border = missed plan · purple fill = study time logged.</p>
       </div>
 
-      {selDay && cal && (
+      {showDay && cal && (
         <DayTab
-          day={selDay}
+          day={day}
+          isToday={day === today}
           items={selPlan}
           stat={selStat ?? undefined}
           sessions={selSessions}
-          key={selDay}
-          onClose={() => setSelDay(null)}
+          key={day}
+          onClose={() => setShowDay(false)}
           onToggle={toggleSched}
           pendingIds={pendingIds}
           onChanged={load}
@@ -241,8 +327,9 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
 }
 
 /** Day tab: the day's to-do list with a battery that fills part by part. */
-function DayTab({ day, items, stat, sessions, onClose, onToggle, pendingIds, onChanged, onOpenChapter, onReview, onReRead }: {
+function DayTab({ day, isToday, items, stat, sessions, onClose, onToggle, pendingIds, onChanged, onOpenChapter, onReview, onReRead }: {
   day: string;
+  isToday: boolean;
   items: SchedItem[];
   stat: { sec: number; pomos: number; reviews: number } | undefined;
   sessions: { id: string; subjectId: string | null; chapterId: string | null; durationSec: number; completed: boolean; start: number; label?: "learn" | "reread" }[];
@@ -292,11 +379,6 @@ function DayTab({ day, items, stat, sessions, onClose, onToggle, pendingIds, onC
   };
   const done = items.filter((i) => i.status === "done").length;
   const full = items.length > 0 && done === items.length;
-  const isToday = day === dayKey(Date.now());
-
-  useEffect(() => {
-    if (!full) setCelebrated(false);
-  }, [full]);
 
   useEffect(() => {
     const fn = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -305,9 +387,6 @@ function DayTab({ day, items, stat, sessions, onClose, onToggle, pendingIds, onC
   }, [onClose]);
 
   useEffect(() => {
-    setAiTried(false);
-    setQuestions([]);
-    setRevealed(new Set());
     fetch(`/api/ai/questions?day=${day}`)
       .then((r) => r.json())
       .then((b) => {

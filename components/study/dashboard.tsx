@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Flame } from "lucide-react";
+import { CalendarDays, Flame } from "lucide-react";
 import { fmtDur, useDerived, useStudy } from "@/lib/study-store";
 import { SessionRow, greeting, type View } from "./shared";
 import ExamCountdown from "./exam-countdown";
 
-export default function Dashboard({ onReview, go, onOpenChapter }: {
+export default function Dashboard({ onReview, go, onOpenChapter, onOpenCalendar }: {
   onReview: (s?: string | null, c?: string | null) => void;
   go: (v: View) => void;
   onOpenChapter: (subjectId: string, chapterId: string) => void;
+  onOpenCalendar: () => void;
 }) {
   const { data } = useStudy();
   const d = useDerived();
@@ -23,6 +24,9 @@ export default function Dashboard({ onReview, go, onOpenChapter }: {
         </span>
       </div>
       <ExamCountdown go={go} />
+      <button type="button" onClick={onOpenCalendar} className="card mt-4 flex min-h-12 w-full items-center gap-2 px-4 py-2 text-left text-sm font-semibold">
+        <CalendarDays size={18} aria-hidden="true" /> Today in Calendar <span className="ml-auto" aria-hidden="true">→</span>
+      </button>
 
       <DoToday onReview={onReview} onOpenChapter={onOpenChapter} go={go} />
 

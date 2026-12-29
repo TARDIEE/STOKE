@@ -211,37 +211,51 @@ export async function listSchedule(userId: string): Promise<ScheduleItem[]> {
   return (await q("SELECT * FROM schedule WHERE user_id = ? ORDER BY day, created_at", userId)).map(toItem);
 }
 
-/**
- * Push missed (past-due, still open) schedule items forward: they are
- * re-dealt from tomorrow onward, max 4 per day, preserving priority order.
- * Returns the number of items moved.
- */
-export async function rescheduleMissed(userId: string, now: number): Promise<number> {
+export interface CatchUpMove { id: string; title: string; fromDay: string; toDay: string; }
+export interface CatchUpPreview { moves: CatchUpMove[]; remaining: number; }
+
+/** Spread missed work into free slots before the exam, leaving backlogged work visible. */
+export async function previewCatchUp(userId: string, now: number): Promise<CatchUpPreview> {
   const today = dayStr(now);
-  const missed = await q(
-    "SELECT * FROM schedule WHERE user_id = ? AND day < ? AND status = 'open' ORDER BY day, created_at",
+  const missed = (await q(
+    "SELECT * FROM schedule WHERE user_id = ? AND day < ? AND status = 'open' ORDER BY day, created_at, id",
     userId, today
-  );
-  if (!missed.length) return 0;
+  )).map(toItem);
+  if (!missed.length) return { moves: [], remaining: 0 };
+  const user = await q1<{ exam_date: number }>("SELECT exam_date FROM users WHERE id = ?", userId);
+  const deadline = user?.exam_date ? dayStr(Number(user.exam_date)) : null;
   const upcoming = await q<{ day: string; n: number }>(
     "SELECT day, COUNT(*) AS n FROM schedule WHERE user_id = ? AND day >= ? AND status = 'open' GROUP BY day",
     userId, today
   );
-  const load = new Map(upcoming.map((u) => [u.day, u.n]));
-  const stmts: { sql: string; args: unknown[] }[] = [];
+  const load = new Map(upcoming.map((entry) => [entry.day, Number(entry.n)]));
+  const moves: CatchUpMove[] = [];
   let offset = 1;
-  for (const m of missed) {
-    // find the next day with fewer than 4 open items (a full 3–4 subject day)
-    let guard = 0;
-    while ((load.get(addDays(today, offset)) ?? 0) >= 4 && guard < 365) offset++;
-    const target = addDays(today, offset);
-    stmts.push({ sql: "UPDATE schedule SET day = ? WHERE id = ?", args: [target, String(m.id)] });
-    load.set(target, (load.get(target) ?? 0) + 1);
-    offset++;
-    guard++;
+  for (const item of missed) {
+    while (offset <= 365) {
+      const target = addDays(today, offset);
+      if (deadline && target >= deadline) break;
+      const count = load.get(target) ?? 0;
+      if (count >= 4) { offset++; continue; }
+      moves.push({ id: item.id, title: item.title, fromDay: item.day, toDay: target });
+      load.set(target, count + 1);
+      break;
+    }
+    if (moves.length === 0 || moves[moves.length - 1].id !== item.id) break;
   }
-  await batch(stmts);
-  return missed.length;
+  return { moves, remaining: missed.length - moves.length };
+}
+
+/** Reject a stale preview rather than silently applying different dates. */
+export async function rescheduleMissed(userId: string, now: number, expected: unknown) {
+  const preview = await previewCatchUp(userId, now);
+  const dates = preview.moves.map(({ id, fromDay, toDay }) => [id, fromDay, toDay]);
+  if (JSON.stringify(expected) !== JSON.stringify(dates)) return null;
+  await batch(preview.moves.map((move) => ({
+    sql: "UPDATE schedule SET day = ? WHERE user_id = ? AND id = ? AND day = ? AND status = 'open'",
+    args: [move.toDay, userId, move.id, move.fromDay],
+  })));
+  return { moved: preview.moves.length, remaining: preview.remaining };
 }
 
 /**
@@ -251,9 +265,12 @@ export async function rescheduleMissed(userId: string, now: number): Promise<num
  * the expanding intervals (+1/+4/+11/+25) stay intact.
  */
 export async function moveScheduleItem(userId: string, id: string, targetDay: string): Promise<number> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDay)) return 0;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDay) || addDays(targetDay, 0) !== targetDay) return 0;
   const item = await q1("SELECT * FROM schedule WHERE user_id = ? AND id = ?", userId, id);
   if (!item || item.status !== "open") return 0;
+  const user = await q1<{ exam_date: number }>("SELECT exam_date FROM users WHERE id = ?", userId);
+  const deadline = user?.exam_date ? dayStr(Number(user.exam_date)) : null;
+  if (deadline && targetDay >= deadline) return 0;
   const fromDay = String(item.day);
   if (fromDay === targetDay) return 0;
   const deltaDays = Math.round((new Date(targetDay + "T12:00:00").getTime() - new Date(fromDay + "T12:00:00").getTime()) / 86400000);
@@ -265,7 +282,10 @@ export async function moveScheduleItem(userId: string, id: string, targetDay: st
     const sibs = await q("SELECT * FROM schedule WHERE user_id = ? AND kind = 'review' AND status = 'open' AND chapter_id = ? AND id != ?", userId, String(item.chapter_id), id);
     for (const s of sibs) {
       const shifted = addDays(String(s.day), deltaDays);
-      stmts.push({ sql: "UPDATE schedule SET day = ? WHERE id = ? AND status = 'open'", args: [shifted < addDays(targetDay, 1) ? addDays(targetDay, 1) : shifted, String(s.id)] });
+      const earliest = addDays(targetDay, 1);
+      const reviewDay = shifted < earliest ? earliest : shifted;
+      if (deadline && reviewDay >= deadline) return 0;
+      stmts.push({ sql: "UPDATE schedule SET day = ? WHERE id = ? AND status = 'open'", args: [reviewDay, String(s.id)] });
     }
   }
   await batch(stmts);

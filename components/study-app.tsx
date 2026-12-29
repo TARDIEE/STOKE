@@ -88,6 +88,7 @@ export default function StudyApp() {
   const [showAnswer, setShowAnswer] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<string | null>(null);
   const [planTab, setPlanTab] = useState<PlanTab>("tasks");
+  const [calendarDay, setCalendarDay] = useState<string | null>(null);
   const [onboardStep, setOnboardStep] = useState(0);
 
   // Section history: record every section AND popup in browser history so the
@@ -245,6 +246,7 @@ export default function StudyApp() {
     setView("reviews");
   };
 
+  const openTodayCalendar = () => { setCalendarDay(dayKey(Date.now())); setPlanTab("calendar"); setView("plan"); };
   const openSubject = (id: string) => { setSubjectSel(id); setChapterSel(null); setView("study"); };
   const openChapter = (sid: string, cid: string) => { setSubjectSel(sid); setChapterSel(cid); setView("study"); };
   /** Start a 25-min re-read Pomodoro: revise what was already read. */
@@ -290,12 +292,12 @@ export default function StudyApp() {
           onBack={() => { try { window.history.back(); } catch { /* ignore */ } }}
         />
         <main className="max-w-5xl mx-auto px-4 md:px-8 pt-4 page-enter" key={view + (chapterSel || "") + (subjectSel || "")}>
-          {view === "dashboard" && <Dashboard onReview={startReview} go={goTab} onOpenChapter={openChapter} />}
+          {view === "dashboard" && <Dashboard onReview={startReview} go={goTab} onOpenChapter={openChapter} onOpenCalendar={openTodayCalendar} />}
           {view === "plan" && (
             <PlanPage
               tab={planTab} setTab={setPlanTab}
               plan={{ onReview: startReview, go: goTab, onOpenChapter: openChapter }}
-              calendar={{ onOpenChapter: openChapter, onReview: startReview, onReRead: startReRead }}
+              calendar={{ selectedDay: calendarDay, onSelectDay: setCalendarDay, onOpenChapter: openChapter, onReview: startReview, onReRead: startReRead }}
             />
           )}
           {view === "study" && <StudyView subjectSel={subjectSel} chapterSel={chapterSel} setSubjectSel={setSubjectSel} setChapterSel={setChapterSel} onReview={startReview} go={goTab} onOpenChapter={openChapter} onAddSubject={() => openSheet({ name: "subject" })} onAddCard={(s, c) => openSheet({ name: "card", subjectId: s, chapterId: c })} onAddChapter={(s) => openSheet({ name: "chapter", subjectId: s })} />}

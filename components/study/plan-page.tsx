@@ -18,6 +18,8 @@ export default function PlanPage({ tab, setTab, plan, calendar }: {
     onOpenChapter: (subjectId: string, chapterId: string) => void;
   };
   calendar: {
+    selectedDay: string | null;
+    onSelectDay: (day: string) => void;
     onOpenChapter: (sid: string, cid: string) => void;
     onReview: (s?: string | null, c?: string | null) => void;
     onReRead: (s?: string | null, c?: string | null) => void;
@@ -53,7 +55,7 @@ export default function PlanPage({ tab, setTab, plan, calendar }: {
         {active === "tasks" ? (
           <PlanView onReview={plan.onReview} go={plan.go} onOpenChapter={plan.onOpenChapter} onOpenCalendar={() => pick("calendar")} />
         ) : (
-          <CalendarView onOpenChapter={calendar.onOpenChapter} onReview={calendar.onReview} onReRead={calendar.onReRead} />
+          <CalendarView {...calendar} />
         )}
       </div>
     </div>
