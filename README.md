@@ -37,7 +37,10 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 ## Spark motion
 
-Soft Ember welcomes students on Today, Cosmic Spark celebrates progress on Today
-and in Review, and Study Spark works beside the Focus timer. Each loop runs
-while it is on screen. Use **Animate Spark** to pause or resume the loops in this
-browser; the app also respects the device’s reduced-motion preference.
+Soft Ember plays a comet volley on Today, Cosmic Spark celebrates wins on Today
+and in Review, and Study Spark writes and turns a page beside the Focus timer.
+The transparent performance clips loop while visible. **Animate Spark** toggles
+acting clips in this browser, and reduced-motion users get the still artwork.
+
+To regenerate the clips locally, run `python3 scripts/render-spark-scenes.py`
+with Pillow and NumPy installed. The input stills remain unchanged.

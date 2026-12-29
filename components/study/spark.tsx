@@ -6,7 +6,7 @@ import { SparkMotion, useSparkMotion } from "./spark-motion";
 
 export type SparkMood = "smile" | "focus" | "cheer" | "comfort" | "rest";
 
-export function Spark({ mood = "smile", interactive = false }: { mood?: SparkMood; interactive?: boolean }) {
+export function Spark({ mood = "smile", interactive = false, stage = "tile" }: { mood?: SparkMood; interactive?: boolean; stage?: "tile" | "hero" }) {
   const enabled = useSparkMotion();
   const [wave, setWave] = useState(0);
   const timer = useRef<number | null>(null);
@@ -14,7 +14,7 @@ export function Spark({ mood = "smile", interactive = false }: { mood?: SparkMoo
   const face = wave ? "wave" : mood;
   const ink = "#351741";
   const useRender = mood === "smile" || mood === "cheer";
-  const art = useRender ? <SparkMotion key={wave} look={mood === "cheer" ? "cosmic" : "ember"} wave={!!wave} /> : (
+  const art = useRender ? <SparkMotion key={wave} look={mood === "cheer" ? "cosmic" : "ember"} stage={stage} wave={!!wave} /> : (
     <svg key={wave} viewBox="0 0 64 64" width="55" height="55" fill="none" aria-hidden="true" data-spark-mood={face}>
       <g className={enabled && face === "cheer" ? styles.jump : undefined}>
         <path d={face === "rest" ? "M51 8a7 7 0 1 0 7 8 7 7 0 0 1-7-8Z" : "M47 2q1.8 6.2 8 8-6.2 1.8-8 8-1.8-6.2-8-8 6.2-1.8 8-8Z"} fill="var(--primary)" />
@@ -46,10 +46,10 @@ export function Spark({ mood = "smile", interactive = false }: { mood?: SparkMoo
     </svg>
   );
   return interactive ? (
-    <button type="button" className={styles.tile} aria-label="Say hi to Spark" onClick={() => {
+    <button type="button" className={styles.tile} data-spark-tile-stage={stage} aria-label="Say hi to Spark" onClick={() => {
       if (timer.current !== null) window.clearTimeout(timer.current);
       setWave((value) => value + 1);
       timer.current = window.setTimeout(() => { setWave(0); timer.current = null; }, 800);
     }}>{art}</button>
-  ) : <span className={styles.tile} aria-hidden="true">{art}</span>;
+  ) : <span className={styles.tile} data-spark-tile-stage={stage} aria-hidden="true">{art}</span>;
 }

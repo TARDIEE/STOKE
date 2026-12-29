@@ -5,6 +5,8 @@ import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 type SparkLook = "ember" | "cosmic" | "study";
+const PERFORMANCES: Record<SparkLook, string> = { ember: "welcome", cosmic: "win", study: "focus" };
+const MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 const STORAGE_KEY = "stoke.spark-motion";
 const PREFERENCE_EVENT = "stoke:spark-motion";
@@ -49,6 +51,16 @@ export function SparkMotionToggle({ compact = false }: { compact?: boolean }) {
   );
 }
 
+function reducedMotion() {
+  return window.matchMedia(MOTION_QUERY).matches;
+}
+
+function subscribeToSystemMotion(listener: () => void) {
+  const media = window.matchMedia(MOTION_QUERY);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
+}
+
 function documentVisible() {
   return document.visibilityState !== "hidden";
 }
@@ -58,9 +70,22 @@ function subscribeToVisibility(listener: () => void) {
   return () => document.removeEventListener("visibilitychange", listener);
 }
 
+function SparkFrames({ still, animation, onFail }: { still: string; animation: string | null; onFail: () => void }) {
+  const [ready, setReady] = useState(false);
+  return (
+    <span className="spark-motion-body" data-spark-frames-ready={ready}>
+      <Image src={still} width={640} height={640} alt="" unoptimized loading="eager" draggable={false} />
+      {animation && (
+        <Image className="spark-acting-frame" src={animation} width={640} height={640} alt=""
+          unoptimized loading="eager" draggable={false} onLoad={() => setReady(true)} onError={onFail} />
+      )}
+    </span>
+  );
+}
+
 export function SparkMotion({ look, stage = "tile", active = true, wave = false }: {
   look: SparkLook;
-  stage?: "tile" | "focus" | "showcase";
+  stage?: "tile" | "hero" | "focus" | "showcase";
   active?: boolean;
   wave?: boolean;
 }) {
@@ -68,6 +93,8 @@ export function SparkMotion({ look, stage = "tile", active = true, wave = false 
   const visible = useSyncExternalStore(subscribeToVisibility, documentVisible, () => true);
   const [onScreen, setOnScreen] = useState(true);
   const enabled = useSparkMotion();
+  const reduced = useSyncExternalStore(subscribeToSystemMotion, reducedMotion, () => true);
+  const [failedLook, setFailedLook] = useState<SparkLook | null>(null);
 
   useEffect(() => {
     const observer = "IntersectionObserver" in window
@@ -77,15 +104,15 @@ export function SparkMotion({ look, stage = "tile", active = true, wave = false 
     return () => observer?.disconnect();
   }, []);
 
+  const running = enabled && active && visible && onScreen && !reduced && failedLook !== look;
+  const still = `/spark/${look}.webp`;
+  const animation = running ? `/spark/acting/${PERFORMANCES[look]}.webp` : null;
+
   return (
     <span ref={frame} className="spark-motion" aria-hidden="true"
       data-spark-look={look} data-spark-stage={stage} data-spark-wave={wave}
-      data-spark-running={enabled && active && visible && onScreen}>
-      <span className="spark-motion-body">
-        <Image src={`/spark/${look}.webp`} width={640} height={640} alt="" unoptimized loading="eager" draggable={false} />
-      </span>
-      {look === "cosmic" && <span className="spark-motion-constellation"><i /><i /><i /></span>}
-      {look === "study" && <span className="spark-motion-ink"><i /><i /><i /></span>}
+      data-spark-running={running}>
+      <SparkFrames key={animation ?? still} still={still} animation={animation} onFail={() => setFailedLook(look)} />
     </span>
   );
 }

@@ -225,15 +225,15 @@ function NextStudySession({ onReview, onReRead, onOpenChapter, onOpenCalendar, o
 
   return (
     <section className="card mt-4 p-4 sm:p-5" aria-labelledby="next-study-session">
-      <div className="mb-3 flex min-w-0 items-center gap-3 rounded-2xl p-3" style={{ background: "var(--primary-bg)" }}>
-        <Spark key={complete} mood={complete ? "cheer" : sessions?.length === 0 ? "rest" : "smile"} interactive />
-        <div className="min-w-0">
-          <p className="text-xs font-extrabold tracking-wide" style={{ color: "var(--ink-2)" }}>SPARK</p>
-          <p className="mt-0.5 text-sm font-semibold" role="status">
+      <div className="spark-hero" data-spark-hero-state={complete ? "win" : "welcome"}>
+        <div className="min-w-0 py-2">
+          <p className="spark-hero-eyebrow">SPARK</p>
+          <p className="mt-1 text-base leading-tight font-extrabold" role="status">
             {complete ? (task ? "Nice work! One small win at a time." : "You did it! Today’s study plan is complete.") : sessions?.length === 0 ? "A quiet day. It’s okay to take a breather." : "Ready for one small win?"}
           </p>
+          <SparkMotionToggle compact />
         </div>
-        <SparkMotionToggle compact />
+        <Spark key={complete} mood={complete ? "cheer" : sessions?.length === 0 ? "rest" : "smile"} stage="hero" interactive />
       </div>
       <h2 className="mt-1 text-lg font-bold" id="next-study-session">{task ? "Your next study session" : hasExam ? "Today’s study plan" : "Get ready for your next exam"}</h2>
       {!hasExam ? <>

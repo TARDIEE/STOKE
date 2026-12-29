@@ -22,3 +22,7 @@
   25%, 75% { transform: rotate(-23deg); }
   50% { transform: rotate(14deg); }
 }
+
+.tile[data-spark-tile-stage="hero"] { width: auto; height: auto; border: 0; background: transparent; }
+
+.tile[data-spark-tile-stage="hero"] > svg { width: clamp(6.2rem, 32vw, 9.6rem); height: auto; }
