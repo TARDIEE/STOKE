@@ -4,6 +4,24 @@ The Android/iOS app opens the Stoke website in a native WebView. Calendar,
 study, review and focus features run on the website. The app uses the
 published site from `app.json` unless a preview URL is set.
 
+## Open this branch in Expo Go
+
+From the repository root, run:
+
+```sh
+npm run expo:phone
+```
+
+The launcher installs missing dependencies, starts the website and Expo, and
+prints the QR code. On Android, open Expo Go and scan it while your phone and PC
+are on the same private Wi-Fi. Keep the terminal open. Only allow Windows
+Firewall access on private networks you trust.
+
+If your PC has several network adapters and the URL shown is not its Wi-Fi
+address, run `npm run expo:phone -- --ip YOUR_WIFI_IPV4` with the IPv4 address
+shown by `ipconfig`. You can also select free ports with `--web-port` and
+`--metro-port`.
+
 ## Try the mobile shell against the published site
 
 From this directory, run:
