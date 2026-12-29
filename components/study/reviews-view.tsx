@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, ListChecks, Target } from "lucide-react";
 import {
   previewIntervals, previewLabel, useDerived, useStudy,
@@ -30,21 +30,7 @@ export default function ReviewsView({ queue, pos, setPos, setQueue, showAnswer, 
   const review = card && data ? data.reviews[card.id] : undefined;
   const finished = !card && done > 0;
 
-  useEffect(() => {
-    const fn = (e: KeyboardEvent) => {
-      if (!card) return;
-      if (e.code === "Space" && !showAnswer) { e.preventDefault(); setShowAnswer(true); }
-      if (showAnswer && ["1", "2", "3", "4"].includes(e.key)) {
-        const g: Grade[] = ["again", "hard", "good", "easy"];
-        answer(g[Number(e.key) - 1]);
-      }
-    };
-    window.addEventListener("keydown", fn);
-    return () => window.removeEventListener("keydown", fn);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [card?.id, showAnswer, pos, queue]);
-
-  const answer = (g: Grade) => {
+  const answer = useCallback((g: Grade) => {
     if (!card || !review) return;
     const iv = previewIntervals(review);
     gradeCard(card.id, g);
@@ -60,7 +46,20 @@ export default function ReviewsView({ queue, pos, setPos, setQueue, showAnswer, 
       setQueue(rest);
       if (pos >= rest.length) setPos(0);
     }
-  };
+  }, [card, review, gradeCard, pos, queue, setPos, setQueue, setShowAnswer]);
+
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if (!card) return;
+      if (e.code === "Space" && !showAnswer) { e.preventDefault(); setShowAnswer(true); }
+      if (showAnswer && ["1", "2", "3", "4"].includes(e.key)) {
+        const g: Grade[] = ["again", "hard", "good", "easy"];
+        answer(g[Number(e.key) - 1]);
+      }
+    };
+    window.addEventListener("keydown", fn);
+    return () => window.removeEventListener("keydown", fn);
+  }, [answer, card, showAnswer, setShowAnswer]);
 
   // Quiz distractors: backs of sibling cards, same subject first.
   const quizOptions = useMemo(() => {
