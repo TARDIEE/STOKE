@@ -14,6 +14,7 @@ import { AppLogo } from "./study/logo";
 import StudyView from "./study/study-view";
 import ReviewsView from "./study/reviews-view";
 import PomodoroView from "./study/pomodoro-view";
+import FocusRoom from "./study/focus-room";
 import ProfileView from "./study/profile-view";
 import PlanPage, { type PlanTab } from "./study/plan-page";
 import ExamPlanner from "./study/exam-planner";
@@ -68,7 +69,7 @@ function parseHash(): { view: View; planTab: PlanTab; subjectId: string | null; 
 }
 
 export default function StudyApp() {
-  const { data, toasts, pushToast, authChecked, bootError, refresh, logout, setPomoLabel, pomoStart } = useStudy();
+  const { data, toasts, pushToast, authChecked, bootError, refresh, logout, setPomoLabel, pomoStart, pomoMode, pomoRunning, pomoReset } = useStudy();
   const d = useDerived();
   useNow();
   const [view, setView] = useState<View>("dashboard");
@@ -268,6 +269,10 @@ export default function StudyApp() {
     pomoStart("focus", subjectId ?? null, chapterId ?? null, "reread");
     setView("pomodoro");
   };
+
+  if (pomoMode === "focus" && pomoRunning) {
+    return <FocusRoom onEnd={() => { pomoReset(); setView("pomodoro"); }} />;
+  }
 
   return (
     <div className="min-h-screen" style={{ background: "var(--bg)" }}>

@@ -38,6 +38,8 @@ export default function PomodoroView({ go }: { go: (v: View) => void }) {
 
   return (
     <div className="max-w-xl mx-auto text-center">
+      <h1 className="text-2xl font-extrabold">Focus</h1>
+      <p className="mt-1 mb-3 text-sm" style={{ color: "var(--ink-2)" }}>Pick a chapter if you want its notes in your quiet Focus room.</p>
       <div className="flex justify-center gap-2 mt-1" role="tablist" aria-label="Pomodoro modes">
         {(["focus", "short", "long"] as const).map((m) => (
           <button key={m} role="tab" aria-selected={pomoMode === m} onClick={() => { pomoStart(m); }}
@@ -91,8 +93,8 @@ export default function PomodoroView({ go }: { go: (v: View) => void }) {
         <p className="text-xs mt-2" style={{ color: "var(--ink-2)" }}>Re-read mode: revise what you already read — no new chapters.</p>
       )}
 
-      <div className="flex justify-center gap-2 mt-4">
-        <select value={s.pomoSubjectId ?? ""} onChange={(e) => setPomoContext(e.target.value || null, null)} className="text-sm px-3 py-2 rounded-xl" style={{ background: "var(--card)", border: "1px solid var(--border)" }} aria-label="Pomodoro subject">
+      <div className="flex flex-wrap justify-center gap-2 mt-4">
+        <select value={s.pomoSubjectId ?? ""} onChange={(e) => setPomoContext(e.target.value || null, null)} className="max-w-full text-sm px-3 py-2 rounded-xl" style={{ background: "var(--card)", border: "1px solid var(--border)" }} aria-label="Pomodoro subject">
           <option value="">General focus</option>
           {data.subjects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
