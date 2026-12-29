@@ -90,6 +90,7 @@ export default function StudyApp() {
   const [planTab, setPlanTab] = useState<PlanTab>("tasks");
   const [calendarDay, setCalendarDay] = useState<string | null>(null);
   const [onboardStep, setOnboardStep] = useState(0);
+  const [routeReady, setRouteReady] = useState(false);
 
   // Section history: record every section AND popup in browser history so the
   // OS back button walks back through everything (WhatsApp-style) instead of
@@ -123,30 +124,34 @@ export default function StudyApp() {
   };
 
   useEffect(() => {
-    try {
-      const parsed = parseHash();
-      if (parsed) {
-        setView(parsed.view);
-        setPlanTab(parsed.planTab);
-        setSubjectSel(parsed.subjectId);
-        setChapterSel(parsed.chapterId);
-        // Popups need their payload (e.g. which card is edited), which only
-        // exists in-memory — never auto-open one on a fresh load.
-      } else if (!window.location.hash) {
-        window.history.replaceState(null, "", hashFor("dashboard", "tasks", null, null));
+    // Wait until the incoming route is restored before mirroring UI state back to the URL.
+    const timer = window.setTimeout(() => {
+      try {
+        const parsed = parseHash();
+        if (parsed) {
+          setView(parsed.view);
+          setPlanTab(parsed.planTab);
+          setSubjectSel(parsed.subjectId);
+          setChapterSel(parsed.chapterId);
+        } else if (!window.location.hash) {
+          window.history.replaceState(null, "", hashFor("dashboard", "tasks", null, null));
+        }
+      } finally {
+        setRouteReady(true);
       }
-    } catch { /* non-browser env */ }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
+    if (!routeReady) return;
     try {
       const base = hashFor(view, planTab, subjectSel, chapterSel);
       const h = sheetName ? `${base}~${sheetName}` : base;
       if (window.location.hash !== h) window.history.pushState(sheet ? { ...sheet } : null, "", h);
     } catch { /* non-browser env */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, planTab, subjectSel, chapterSel, sheetName]);
+  }, [routeReady, view, planTab, subjectSel, chapterSel, sheetName]);
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
