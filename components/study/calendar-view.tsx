@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, RotateCcw, X } from "lucide-react";
 import { dayKey, fmtDur, useStudy } from "@/lib/study-store";
 import { SessionRow } from "./shared";
@@ -26,21 +26,46 @@ interface CalData {
   totalDone: number;
 }
 
+async function requireOk(res: Response) {
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(typeof body?.error === "string" ? body.error : "Please try again.");
+  }
+  return res;
+}
+
 export default function CalendarView({ onOpenChapter, onReview, onReRead }: { onOpenChapter: (s: string, c: string) => void; onReview: (s?: string | null, c?: string | null) => void; onReRead: (s?: string | null, c?: string | null) => void }) {
   const { data, pushToast } = useStudy();
   const [cursor, setCursor] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
   const [selDay, setSelDay] = useState<string | null>(null);
-  const [cal, setCal] = useState<CalData | null>(null);
+  const [snapshot, setCal] = useState<CalData | null>(null);
+  const [loadState, setLoadState] = useState<{ month: string; error?: string } | null>(null);
+  const [pendingIds, setPendingIds] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const latest = useRef(0);
+  const activeMonth = useRef("");
   const monthParam = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`;
 
+  const cal = snapshot?.month === monthParam ? snapshot : null;
+  const loadError = loadState?.month === monthParam ? loadState.error : undefined;
   const load = useCallback(async () => {
+    if (activeMonth.current !== monthParam) return;
+    const request = ++latest.current;
+    setLoadState({ month: monthParam });
     try {
-      const res = await fetch(`/api/schedule?month=${monthParam}`);
-      if (res.ok) setCal(await res.json());
-    } catch { /* ignore */ }
+      const res = await requireOk(await fetch(`/api/schedule?month=${monthParam}`));
+      const next: CalData = await res.json();
+      if (request === latest.current) setCal(next);
+    } catch {
+      if (request === latest.current) setLoadState({ month: monthParam, error: "Couldn’t load this calendar. Check your connection and try again." });
+    }
   }, [monthParam]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    activeMonth.current = monthParam;
+    void load();
+    return () => { latest.current++; activeMonth.current = ""; };
+  }, [load, monthParam]);
 
   const cells: (Date | null)[] = useMemo(() => {
     const y = cursor.getFullYear(), mo = cursor.getMonth();
@@ -58,46 +83,63 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
   const exam = cal?.exam ?? (data && data.user.examDate ? { id: data.user.examId, name: data.user.examName, date: data.user.examDate, daysLeft: 0 } : null);
 
   const toggleSched = async (it: SchedItem) => {
+    if (pendingIds.includes(it.id)) return;
     const status = it.status === "done" ? "open" : "done";
-    setCal((prev) => {
-      if (!prev) return prev;
-      const plan = { ...prev.plan };
-      plan[it.day] = (plan[it.day] ?? []).map((x) => (x.id === it.id ? { ...x, status } : x));
-      return { ...prev, plan, totalDone: prev.totalDone + (status === "done" ? 1 : -1) };
-    });
+    setPendingIds((prev) => [...prev, it.id]);
     try {
-      await fetch(`/api/schedule/${it.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
-    } catch { /* keep optimistic */ }
+      await requireOk(await fetch(`/api/schedule/${it.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) }));
+      setCal((prev) => {
+        if (!prev || prev.month !== it.day.slice(0, 7)) return prev;
+        const items = prev.plan[it.day] ?? [];
+        const current = items.find((item) => item.id === it.id);
+        if (!current || current.status === status) return prev;
+        return {
+          ...prev,
+          plan: { ...prev.plan, [it.day]: items.map((item) => item.id === it.id ? { ...item, status } : item) },
+          totalDone: prev.totalDone + (status === "done" ? 1 : -1),
+        };
+      });
+    } catch {
+      pushToast({ title: "Couldn’t save that change", body: "Your checkbox is unchanged. Tap it to retry." });
+    } finally {
+      setPendingIds((prev) => prev.filter((id) => id !== it.id));
+    }
   };
 
-  const reschedule = async () => {
-    try {
-      const res = await fetch("/api/schedule/reschedule", { method: "POST" });
-      const body = await res.json();
-      pushToast({ title: body.moved ? `${body.moved} missed plan${body.moved > 1 ? "s" : ""} pushed forward` : "Nothing missed — calendar is on track" });
-      load();
-    } catch { /* ignore */ }
+  const changePlan = async (action: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try { await action(); }
+    catch (error) { pushToast({ title: "Couldn’t update the calendar", body: error instanceof Error ? error.message : undefined }); }
+    finally { setBusy(false); }
   };
 
-  const rebuild = async () => {
+  const reschedule = () => changePlan(async () => {
+    const res = await requireOk(await fetch("/api/schedule/reschedule", { method: "POST" }));
+    const body = await res.json();
+    pushToast({ title: body.moved ? `${body.moved} missed plan${body.moved > 1 ? "s" : ""} pushed forward` : "Nothing missed — calendar is on track" });
+    await load();
+  });
+
+  const rebuild = () => {
     if (!confirm("Rebuild the whole chapter plan from your syllabus and deadline? Completed items stay done.")) return;
-    try {
-      await fetch("/api/schedule/rebuild", { method: "POST" });
+    void changePlan(async () => {
+      await requireOk(await fetch("/api/schedule/rebuild", { method: "POST" }));
       pushToast({ title: "Chapter plan rebuilt" });
-      load();
-    } catch { /* ignore */ }
+      await load();
+    });
   };
 
-  const loadSyllabus = async () => {
+  const loadSyllabus = () => {
     const examId = data?.user.examId;
     if (!examId || examId === "custom") return;
-    if (!confirm("Replace your current subjects with the official exam syllabus? Your study history is kept.")) return;
-    try {
-      const res = await fetch("/api/syllabus/load", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ examId }) });
+    if (!confirm("Replace your current subjects with the official exam syllabus? This also clears existing chapters, flashcards, review history, and calendar tasks. Focus sessions are kept.")) return;
+    void changePlan(async () => {
+      const res = await requireOk(await fetch("/api/syllabus/load", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ examId }) }));
       const body = await res.json();
       pushToast({ title: `Syllabus loaded: ${body.subjects} subjects, ${body.chapters} chapters` });
       window.location.reload();
-    } catch { /* ignore */ }
+    });
   };
 
   return (
@@ -105,29 +147,35 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
       <h1 className="text-2xl font-bold">Calendar</h1>
       <p className="text-sm" style={{ color: "var(--ink-2)" }}>Your chapter plan, day by day, counting down to the exam.</p>
 
-      {!exam && <ExamSetup onSaved={load} />}
+      {cal && !exam && <ExamSetup onSaved={load} />}
+      {loadError ? (
+        <div className="card mt-3 flex flex-wrap items-center gap-2 p-3" role="alert">
+          <span className="flex-1 text-sm">{loadError}</span>
+          <button className="btn-primary min-h-11 px-4 text-sm" onClick={() => void load()}>Retry</button>
+        </div>
+      ) : !cal && <p className="mt-3 text-sm" role="status">Loading calendar…</p>}
 
       {exam && (cal?.missed ?? 0) > 0 && (
-        <div className="card p-4 mt-3 flex items-center gap-3 fade-in" style={{ borderColor: "#EF4444" }}>
+        <div className="card p-4 mt-3 flex flex-col items-start gap-3 fade-in sm:flex-row sm:items-center" style={{ borderColor: "#EF4444" }}>
           <div className="text-sm flex-1">
             <b>{cal!.missed} plan item{cal!.missed > 1 ? "s" : ""} missed.</b>
             <span style={{ color: "var(--ink-2)" }}> Push them forward and the calendar re-deals them from tomorrow.</span>
           </div>
-          <button onClick={reschedule} className="btn-primary px-4 py-2 text-sm shrink-0">Push missed forward</button>
+          <button onClick={reschedule} disabled={busy} className="btn-primary min-h-11 px-4 py-2 text-sm shrink-0 disabled:opacity-50">Push missed forward</button>
         </div>
       )}
 
       <div className="card p-4 mt-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="px-3 py-1 rounded-lg" style={{ border: "1px solid var(--border)" }} aria-label="Previous month">←</button>
+            <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="min-h-11 min-w-11 rounded-lg" style={{ border: "1px solid var(--border)" }} aria-label="Previous month">←</button>
             <div className="font-bold">{cursor.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</div>
-            <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="px-3 py-1 rounded-lg" style={{ border: "1px solid var(--border)" }} aria-label="Next month">→</button>
+            <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="min-h-11 min-w-11 rounded-lg" style={{ border: "1px solid var(--border)" }} aria-label="Next month">→</button>
           </div>
           {exam && (
-            <div className="flex gap-2">
-              <button onClick={loadSyllabus} className="text-xs font-bold px-3 py-1.5 rounded-lg" style={{ border: "1px solid var(--border)" }}>Load {exam.name} syllabus</button>
-              <button onClick={rebuild} className="text-xs font-bold px-3 py-1.5 rounded-lg" style={{ background: "var(--primary-bg)", color: "#6D28D9" }}>Rebuild plan</button>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={loadSyllabus} disabled={busy} className="min-h-11 text-xs font-bold px-3 py-1.5 rounded-lg disabled:opacity-50" style={{ border: "1px solid var(--border)" }}>Load {exam.name} syllabus</button>
+              <button onClick={rebuild} disabled={busy} className="min-h-11 text-xs font-bold px-3 py-1.5 rounded-lg disabled:opacity-50" style={{ background: "var(--primary-bg)", color: "#6D28D9" }}>Rebuild plan</button>
             </div>
           )}
         </div>
@@ -147,14 +195,15 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
             const isToday = k === dayKey(Date.now());
             const isPast = k < dayKey(Date.now()) && open > 0;
             return (
-              <button key={i} onClick={() => setSelDay(k)}
+              <button key={i} disabled={!cal} onClick={() => setSelDay(k)}
                 className="rounded-lg p-1 min-h-16 text-left overflow-hidden" style={{ background: bg, border: isToday ? "2px solid #7C3AED" : isPast ? "2px solid #EF4444" : selDay === k ? "2px solid #A78BFA" : "1px solid var(--border)" }}
                 aria-label={`${dt.toLocaleDateString()} ${dayPlan.length ? `${dayPlan.length} planned` : "nothing planned"}${v ? `, ${fmtDur(v.sec)} studied` : ""}`}>
                 <div className="flex items-center gap-1">
                   <span className="text-xs font-bold" style={{ color: intensity > 0.5 ? "#fff" : undefined }}>{dt.getDate()}</span>
-                  {dayPlan.length > 0 && <span className="text-[9px] font-bold ml-auto" style={{ color: done === dayPlan.length ? "#22C55E" : intensity > 0.5 ? "#fff" : "var(--ink-2)" }}>{done}/{dayPlan.length}</span>}
+                  {dayPlan.length > 0 && <span className="hidden sm:inline text-[9px] font-bold ml-auto" style={{ color: done === dayPlan.length ? "#22C55E" : intensity > 0.5 ? "#fff" : "var(--ink-2)" }}>{done}/{dayPlan.length}</span>}
                 </div>
-                <div className="mt-0.5 flex flex-col gap-0.5">
+                <div className="sm:hidden text-[0.65rem] leading-tight" aria-hidden="true">{dayPlan.length > 0 ? `${done}/${dayPlan.length}` : ""}</div>
+                <div className="mt-0.5 hidden flex-col gap-0.5 sm:flex">
                   {dayPlan.slice(0, 2).map((p) => (
                     <span key={p.id} className="block text-[9px] leading-tight truncate px-1 py-px rounded" style={{
                       background: p.status === "done" ? "#22C55E22" : p.kind !== "learn" ? "#A78BFA22" : "color-mix(in srgb, var(--card) 85%, transparent)",
@@ -171,14 +220,16 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
         <p className="text-[11px] mt-2" style={{ color: "var(--ink-2)" }}>Red border = missed plan · purple fill = study time logged.</p>
       </div>
 
-      {selDay && (
+      {selDay && cal && (
         <DayTab
           day={selDay}
           items={selPlan}
           stat={selStat ?? undefined}
           sessions={selSessions}
+          key={selDay}
           onClose={() => setSelDay(null)}
           onToggle={toggleSched}
+          pendingIds={pendingIds}
           onChanged={load}
           onOpenChapter={onOpenChapter}
           onReview={onReview}
@@ -190,13 +241,14 @@ export default function CalendarView({ onOpenChapter, onReview, onReRead }: { on
 }
 
 /** Day tab: the day's to-do list with a battery that fills part by part. */
-function DayTab({ day, items, stat, sessions, onClose, onToggle, onChanged, onOpenChapter, onReview, onReRead }: {
+function DayTab({ day, items, stat, sessions, onClose, onToggle, pendingIds, onChanged, onOpenChapter, onReview, onReRead }: {
   day: string;
   items: SchedItem[];
   stat: { sec: number; pomos: number; reviews: number } | undefined;
   sessions: { id: string; subjectId: string | null; chapterId: string | null; durationSec: number; completed: boolean; start: number; label?: "learn" | "reread" }[];
   onClose: () => void;
   onToggle: (it: SchedItem) => void;
+  pendingIds: string[];
   onChanged: () => void;
   onOpenChapter: (s: string, c: string) => void;
   onReview: (s?: string | null, c?: string | null) => void;
@@ -205,6 +257,7 @@ function DayTab({ day, items, stat, sessions, onClose, onToggle, onChanged, onOp
   const { data, pushToast, addCards } = useStudy();
   const [future, setFuture] = useState<SchedItem[]>([]);
   const [pick, setPick] = useState("");
+  const [moving, setMoving] = useState(false);
   const [celebrated, setCelebrated] = useState(false);
   const [questions, setQuestions] = useState<{ id: string; chapterId: string; subjectId: string; chapter: string; front: string; back: string }[]>([]);
   const [aiBusy, setAiBusy] = useState(false);
@@ -285,31 +338,34 @@ function DayTab({ day, items, stat, sessions, onClose, onToggle, onChanged, onOp
       .catch(() => {});
   }, [day, items.length]);
 
-  const deferToTomorrow = async (it: SchedItem) => {
-    const t = new Date();
-    t.setDate(t.getDate() + 1);
-    const day = dayKey(t.getTime());
+  const moveItem = async (id: string, targetDay: string, success: string) => {
+    if (moving) return false;
+    setMoving(true);
     try {
-      await fetch("/api/schedule/move", {
+      await requireOk(await fetch("/api/schedule/move", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: it.id, day }),
-      });
-      pushToast({ title: "Moved to tomorrow", body: "No pressure — it will wait for you there." });
-      onChanged();
-    } catch {
-      pushToast({ title: "Couldn't move it — try again" });
+        body: JSON.stringify({ id, day: targetDay }),
+      }));
+      pushToast({ title: success });
+      await onChanged();
+      return true;
+    } catch (error) {
+      pushToast({ title: "Couldn’t move that task", body: error instanceof Error ? error.message : undefined });
+      return false;
+    } finally {
+      setMoving(false);
     }
   };
 
+  const deferToTomorrow = (it: SchedItem) => {
+    const t = new Date();
+    t.setDate(t.getDate() + 1);
+    return moveItem(it.id, dayKey(t.getTime()), "Moved to tomorrow");
+  };
+
   const moveHere = async () => {
-    if (!pick) return;
-    const res = await fetch("/api/schedule/move", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: pick, day }) });
-    if (res.ok) {
-      pushToast({ title: "Chapter moved here", body: "Removed from its far day — reviews shifted with it." });
-      setPick("");
-      onChanged();
-    }
+    if (pick && await moveItem(pick, day, "Chapter moved here")) setPick("");
   };
 
   const regenQuestions = async () => {
@@ -345,13 +401,13 @@ function DayTab({ day, items, stat, sessions, onClose, onToggle, onChanged, onOp
   };
 
   return (
-    <div className="fixed inset-0 z-40 p-4" role="dialog" aria-modal="true" aria-label={`Plan for ${day}`}>
-      <div className="absolute inset-0" style={{ background: "rgba(15,10,31,.45)" }} onClick={onClose} />
-      <div className="card relative max-w-lg mx-auto mt-6 md:mt-14 p-4 md:p-5 fade-in max-h-[85vh] overflow-auto">
+    <div className="fixed inset-0 z-40 overflow-y-auto overscroll-contain p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4" role="dialog" aria-modal="true" aria-label={`Plan for ${day}`}>
+      <div className="fixed inset-0" style={{ background: "rgba(15,10,31,.45)" }} onClick={onClose} />
+      <div className="card relative max-w-lg mx-auto sm:mt-6 md:mt-14 p-4 md:p-5 fade-in">
         {full && !celebrated && <Celebrate title="Day complete — battery full!" onDone={() => setCelebrated(true)} />}
         <div className="flex items-center gap-2">
-          <h3 className="font-bold text-lg">{new Date(day + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h3>
-          <button onClick={onClose} className="ml-auto px-2.5 py-1 rounded-lg text-sm font-bold" style={{ border: "1px solid var(--border)" }} aria-label="Close day tab"><X size={14} /></button>
+          <h3 className="min-w-0 break-words font-bold text-lg">{new Date(day + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h3>
+          <button onClick={onClose} className="ml-auto grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-sm font-bold" style={{ border: "1px solid var(--border)" }} aria-label="Close day tab"><X size={14} /></button>
         </div>
         {stat && <div className="text-xs mt-1" style={{ color: "var(--ink-2)" }}>{fmtDur(stat.sec)} studied · {stat.pomos} pomodoros · {stat.reviews} reviews</div>}
 
@@ -365,8 +421,8 @@ function DayTab({ day, items, stat, sessions, onClose, onToggle, onChanged, onOp
         <div className="mt-3 flex flex-col gap-1.5">
           {items.map((p) => (
             <div key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm p-2.5 rounded-xl" style={{ border: "1px solid var(--border)", background: p.status === "done" ? "#22C55E11" : "var(--bg)" }}>
-              <button onClick={() => onToggle(p)} role="checkbox" aria-checked={p.status === "done"} aria-label={`Mark ${p.title} done`}
-                className="w-5 h-5 rounded-md grid place-items-center text-xs font-bold text-white shrink-0"
+              <button onClick={() => onToggle(p)} role="checkbox" aria-checked={p.status === "done"} aria-label={`Mark ${p.title} ${p.status === "done" ? "not done" : "done"}`} disabled={pendingIds.includes(p.id)}
+                className="w-11 h-11 rounded-md grid place-items-center text-xs font-bold text-white shrink-0 disabled:opacity-50"
                 style={{ background: p.status === "done" ? "#22C55E" : "transparent", border: p.status === "done" ? "none" : "1.5px solid var(--ink-2)" }}>
                 {p.status === "done" ? <Check size={12} strokeWidth={3.5} /> : ""}
               </button>
@@ -386,16 +442,16 @@ function DayTab({ day, items, stat, sessions, onClose, onToggle, onChanged, onOp
               })()}
               <div className="flex items-center gap-1.5 flex-wrap basis-full sm:basis-auto">
                 {p.status === "open" && (
-                  <button onClick={() => deferToTomorrow(p)} className="text-xs font-bold px-2.5 py-1 rounded-lg shrink-0" style={{ border: "1px solid var(--border)", color: "var(--ink-2)" }}>Tomorrow</button>
+                  <button onClick={() => void deferToTomorrow(p)} disabled={moving} className="min-h-11 text-xs font-bold px-2.5 rounded-lg shrink-0 disabled:opacity-50" style={{ border: "1px solid var(--border)", color: "var(--ink-2)" }}>Tomorrow</button>
                 )}
                 {p.chapterId && data && (
-                  <button onClick={() => { const ch = data.chapters.find((c) => c.id === p.chapterId); if (ch) onOpenChapter(ch.subjectId, ch.id); }} className="text-xs font-bold shrink-0" style={{ color: "#7C3AED" }}>Open</button>
+                  <button onClick={() => { const ch = data.chapters.find((c) => c.id === p.chapterId); if (ch) onOpenChapter(ch.subjectId, ch.id); }} className="min-h-11 px-2 text-xs font-bold shrink-0" style={{ color: "#7C3AED" }}>Open</button>
                 )}
                 {p.status === "open" && p.kind === "review" && (
-                  <button onClick={() => onReview(p.subjectId || null, p.chapterId || null)} className="text-xs font-bold px-2.5 py-1 rounded-lg text-white shrink-0" style={{ background: "#7c3aed" }}>Review cards</button>
+                  <button onClick={() => onReview(p.subjectId || null, p.chapterId || null)} className="min-h-11 text-xs font-bold px-2.5 rounded-lg text-white shrink-0" style={{ background: "#7c3aed" }}>Review cards</button>
                 )}
                 {p.status === "open" && p.kind !== "learn" && (
-                  <button onClick={() => onReRead(p.subjectId || null, p.chapterId || null)} className="text-xs font-bold px-2.5 py-1 rounded-lg shrink-0" style={{ background: "#F59E0B22", color: "#F59E0B" }}>Re-read 25m</button>
+                  <button onClick={() => onReRead(p.subjectId || null, p.chapterId || null)} className="min-h-11 text-xs font-bold px-2.5 rounded-lg shrink-0" style={{ background: "#F59E0B22", color: "#F59E0B" }}>Re-read 25m</button>
                 )}
               </div>
             </div>
@@ -411,7 +467,7 @@ function DayTab({ day, items, stat, sessions, onClose, onToggle, onChanged, onOp
               <option value="">Choose a future chapter…</option>
               {future.map((f) => <option key={f.id} value={f.id}>{f.title} ({f.day.slice(5)})</option>)}
             </select>
-            <button onClick={moveHere} disabled={!pick} className="btn-primary px-4 py-2 text-sm shrink-0 disabled:opacity-50">Move</button>
+            <button onClick={moveHere} disabled={!pick || moving} className="btn-primary px-4 py-2 text-sm shrink-0 disabled:opacity-50">Move</button>
           </div>
         </div>
 
@@ -525,15 +581,20 @@ function ExamSetup({ onSaved }: { onSaved: () => void }) {
     const exam = exams.find((e) => e.id === picked);
     updateUser({ examId: picked, examName: exam?.name ?? picked, examDate: ts });
     if (withSyllabus && picked !== "custom") {
-      if (!confirm(`Load the ${exam?.name} syllabus (${exam?.chapters} chapters)? Your current subjects will be replaced.`)) { onSaved(); return; }
+      if (!confirm(`Load the ${exam?.name} syllabus (${exam?.chapters} chapters)? This replaces your subjects and clears their chapters, flashcards, review history, and calendar tasks.`)) { onSaved(); return; }
       try {
-        await fetch("/api/syllabus/load", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ examId: picked }) });
+        await requireOk(await fetch("/api/syllabus/load", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ examId: picked }) }));
         pushToast({ title: "Syllabus loaded — chapter plan building" });
         window.location.reload();
         return;
-      } catch { /* ignore */ }
+      } catch {
+        pushToast({ title: "Couldn’t load the syllabus", body: "You can retry from the calendar." });
+        onSaved();
+        return;
+      }
     }
-    try { await fetch("/api/schedule/rebuild", { method: "POST" }); } catch { /* ignore */ }
+    try { await requireOk(await fetch("/api/schedule/rebuild", { method: "POST" })); }
+    catch { pushToast({ title: "Couldn’t rebuild the calendar", body: "Please try again from the calendar." }); }
     onSaved();
   };
   return (

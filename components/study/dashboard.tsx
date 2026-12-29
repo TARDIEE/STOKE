@@ -64,28 +64,43 @@ function DoToday({ onReview, onOpenChapter, go }: {
   go: (v: View) => void;
 }) {
   const [tasks, setTasks] = useState<DoTodayTask[]>([]);
-  const [openCount, setOpenCount] = useState(0);
+  const { pushToast } = useStudy();
+  const [pending, setPending] = useState<string[]>([]);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const openCount = tasks.length;
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    fetch("/api/plan")
-      .then((r) => r.json())
-      .then((b) => {
-        const items = Array.isArray(b.items) ? b.items : [];
-        const open = items.filter((i: DoTodayTask) => i.quadrant === "q2" && i.status === "open");
-        setOpenCount(open.length);
-        setTasks(open.slice(0, 5));
+    const controller = new AbortController();
+    fetch("/api/plan", { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error("Couldn’t load plan");
+        return r.json();
       })
-      .catch(() => {})
-      .finally(() => setLoaded(true));
-  }, []);
+      .then((b) => {
+        if (!controller.signal.aborted) {
+          const items = Array.isArray(b.items) ? b.items : [];
+          setTasks(items.filter((i: DoTodayTask) => i.quadrant === "q2" && i.status === "open"));
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setLoadError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoaded(true); });
+    return () => controller.abort();
+  }, [attempt]);
 
   const toggle = async (it: DoTodayTask) => {
-    setTasks((prev) => prev.filter((x) => x.id !== it.id));
-    setOpenCount((n) => Math.max(0, n - 1));
+    if (pending.includes(it.id)) return;
+    setPending((prev) => [...prev, it.id]);
     try {
-      await fetch(`/api/plan/${it.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "done" }) });
-    } catch { /* keep optimistic */ }
+      const res = await fetch(`/api/plan/${it.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "done" }) });
+      if (!res.ok) throw new Error("Couldn’t save");
+      setTasks((prev) => prev.filter((x) => x.id !== it.id));
+    } catch {
+      pushToast({ title: "Couldn’t mark the task done", body: "It’s still on your list. Tap again to retry." });
+    } finally {
+      setPending((prev) => prev.filter((id) => id !== it.id));
+    }
   };
 
   const start = (it: DoTodayTask) => {
@@ -95,6 +110,12 @@ function DoToday({ onReview, onOpenChapter, go }: {
   };
 
   if (!loaded) return null;
+  if (loadError) return (
+    <div className="card mt-4 flex flex-wrap items-center justify-between gap-2 p-4 text-sm" role="alert">
+      <span>Couldn’t load today’s tasks.</span>
+      <button className="btn-primary min-h-11 px-4" onClick={() => { setLoadError(false); setLoaded(false); setAttempt((n) => n + 1); }}>Retry</button>
+    </div>
+  );
   if (tasks.length === 0) return null;
 
   return (
@@ -105,18 +126,18 @@ function DoToday({ onReview, onOpenChapter, go }: {
       </div>
       <p className="text-xs mt-0.5" style={{ color: "var(--ink-2)" }}>Due today & new learning</p>
       <div className="mt-3 flex flex-col gap-2">
-        {tasks.map((it) => (
+        {tasks.slice(0, 5).map((it) => (
           <div key={it.id} className="p-3 rounded-xl flex items-center gap-3" style={{ background: "var(--bg)", border: "1px solid var(--border)" }}>
-            <button onClick={() => toggle(it)} role="checkbox" aria-checked={false} aria-label={`Mark ${it.title} done`}
-              className="w-5 h-5 rounded-lg grid place-items-center shrink-0 transition-transform active:scale-90"
+            <button onClick={() => toggle(it)} role="checkbox" aria-checked={false} disabled={pending.includes(it.id)} aria-label={`Mark ${it.title} done`}
+              className="w-11 h-11 disabled:opacity-50 rounded-lg grid place-items-center shrink-0 transition-transform active:scale-90"
               style={{ background: "transparent", border: "2px solid var(--ink-2)" }}>
               {""}
             </button>
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold truncate">{it.title}</div>
+              <div className="text-sm font-semibold break-words">{it.title}</div>
               {it.detail && <div className="text-xs truncate" style={{ color: "var(--ink-2)" }}>{it.detail}</div>}
             </div>
-            <button onClick={() => start(it)} className="text-xs font-bold px-3 py-1.5 rounded-lg text-white shrink-0 active:scale-95" style={{ background: "#7c3aed" }}>
+            <button onClick={() => start(it)} disabled={pending.includes(it.id)} className="min-h-11 disabled:opacity-50 text-xs font-bold px-3 py-1.5 rounded-lg text-white shrink-0 active:scale-95" style={{ background: "#7c3aed" }}>
               {it.kind === "custom" ? "Done" : it.kind === "learn" ? "Learn →" : it.kind === "preview" ? "Preview →" : "Review →"}
             </button>
           </div>

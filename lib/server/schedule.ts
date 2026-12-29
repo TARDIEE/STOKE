@@ -1,4 +1,4 @@
-import { batch, q, q1, run } from "./db";
+import { batch, q, q1 } from "./db";
 import { uid } from "./util";
 
 export interface ScheduleItem {
@@ -65,7 +65,14 @@ export async function generateSchedule(userId: string, now: number): Promise<Sch
   const PER_DAY_MAX = 4;
   const REVIEW_OFFSETS = [1, 4, 11, 25];
 
-  await run("DELETE FROM schedule WHERE user_id = ?", userId);
+  const completed = (await listSchedule(userId)).filter((item) => item.status === "done");
+  const taskKey = (item: { kind: string; chapterId: string; title: string }) =>
+    JSON.stringify([item.kind, item.chapterId, item.title]);
+  const doneCounts = new Map<string, number>();
+  for (const item of completed) {
+    const key = taskKey(item);
+    doneCounts.set(key, (doneCounts.get(key) ?? 0) + 1);
+  }
   const chapters = await q(
     `SELECT ch.*, s.created_at AS sub_created FROM chapters ch LEFT JOIN subjects s ON s.id = ch.subject_id
      WHERE ch.user_id = ? ORDER BY s.created_at, ch.ord`,
@@ -73,7 +80,10 @@ export async function generateSchedule(userId: string, now: number): Promise<Sch
   );
   const subjects = await q("SELECT * FROM subjects WHERE user_id = ? ORDER BY created_at", userId);
   const subName = new Map(subjects.map((s) => [String(s.id), String(s.name)]));
-  if (!chapters.length) return [];
+  if (!chapters.length) {
+    await batch([{ sql: "DELETE FROM schedule WHERE user_id = ? AND status = 'open'", args: [userId] }]);
+    return completed;
+  }
 
   const revisionDays = Math.min(7, Math.max(1, Math.floor(left * 0.15)));
   const learnDays = Math.max(1, left - revisionDays);
@@ -165,9 +175,17 @@ export async function generateSchedule(userId: string, now: number): Promise<Sch
 
   const base = Date.now();
   let i = 0;
-  const stmts: { sql: string; args: unknown[] }[] = [];
+  const stmts: { sql: string; args: unknown[] }[] = [
+    { sql: "DELETE FROM schedule WHERE user_id = ? AND status = 'open'", args: [userId] },
+  ];
   days.forEach((items, dayOffset) => {
     for (const p of items) {
+      const key = taskKey(p);
+      const done = doneCounts.get(key) ?? 0;
+      if (done > 0) {
+        doneCounts.set(key, done - 1);
+        continue;
+      }
       stmts.push({
         sql: "INSERT INTO schedule (id, user_id, day, kind, chapter_id, subject_id, title, status, created_at, completed_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
         args: [uid(), userId, addDays(today, dayOffset), p.kind, p.chapterId, p.subjectId, p.title, "open", base + i, null],
@@ -176,10 +194,12 @@ export async function generateSchedule(userId: string, now: number): Promise<Sch
     }
   });
   for (let r = 0; r < revisionDays; r++) {
+    const title = r === revisionDays - 1 ? "Final revision + mock test" : "Full-course revision + weak areas";
+    const day = addDays(today, learnDays + r);
+    if (completed.some((item) => item.kind === "revision" && item.title === title && item.day === day)) continue;
     stmts.push({
       sql: "INSERT INTO schedule (id, user_id, day, kind, chapter_id, subject_id, title, status, created_at, completed_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-      args: [uid(), userId, addDays(today, learnDays + r), "revision", "", "",
-        r === revisionDays - 1 ? "Final revision + mock test" : "Full-course revision + weak areas",
+      args: [uid(), userId, day, "revision", "", "", title,
         "open", base + 10000 + r, null],
     });
   }
@@ -233,7 +253,7 @@ export async function rescheduleMissed(userId: string, now: number): Promise<num
 export async function moveScheduleItem(userId: string, id: string, targetDay: string): Promise<number> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDay)) return 0;
   const item = await q1("SELECT * FROM schedule WHERE user_id = ? AND id = ?", userId, id);
-  if (!item) return 0;
+  if (!item || item.status !== "open") return 0;
   const fromDay = String(item.day);
   if (fromDay === targetDay) return 0;
   const deltaDays = Math.round((new Date(targetDay + "T12:00:00").getTime() - new Date(fromDay + "T12:00:00").getTime()) / 86400000);
@@ -242,10 +262,10 @@ export async function moveScheduleItem(userId: string, id: string, targetDay: st
   ];
   if (item.kind === "learn" && item.chapter_id) {
     // Shift this chapter's spaced reviews by the same delta, keeping them after the learn day.
-    const sibs = await q("SELECT * FROM schedule WHERE user_id = ? AND kind = 'review' AND chapter_id = ? AND id != ?", userId, String(item.chapter_id), id);
+    const sibs = await q("SELECT * FROM schedule WHERE user_id = ? AND kind = 'review' AND status = 'open' AND chapter_id = ? AND id != ?", userId, String(item.chapter_id), id);
     for (const s of sibs) {
       const shifted = addDays(String(s.day), deltaDays);
-      stmts.push({ sql: "UPDATE schedule SET day = ? WHERE id = ?", args: [shifted < addDays(targetDay, 1) ? addDays(targetDay, 1) : shifted, String(s.id)] });
+      stmts.push({ sql: "UPDATE schedule SET day = ? WHERE id = ? AND status = 'open'", args: [shifted < addDays(targetDay, 1) ? addDays(targetDay, 1) : shifted, String(s.id)] });
     }
   }
   await batch(stmts);

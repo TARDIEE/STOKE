@@ -15,13 +15,14 @@ function webAppUrl(): string {
 
 export default function Home() {
   const uri = webAppUrl();
-  const webview = useRef<any>(null);
+  const webview = useRef<WebView>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [canGoBack, setCanGoBack] = useState(false);
   // Splash shows only for the initial launch — never flashes between pages.
   const booted = useRef(false);
+  const documentUrl = useRef(uri);
   const isDevUrl = uri.includes("192.168.") || uri.includes("localhost");
 
   // Android back: walk the app's section history instead of exiting.
@@ -56,7 +57,7 @@ export default function Home() {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#7c3aed" }} edges={["top", "left", "right"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#7c3aed" }} edges={["top", "left", "right", "bottom"]}>
       <WebView
         ref={webview}
         source={{ uri }}
@@ -64,12 +65,15 @@ export default function Home() {
         startInLoadingState={false}
         javaScriptEnabled
         domStorageEnabled
+        setBuiltInZoomControls
+        setDisplayZoomControls={false}
         allowsBackForwardNavigationGestures
         sharedCookiesEnabled
         thirdPartyCookiesEnabled
         mediaPlaybackRequiresUserAction={false}
         onNavigationStateChange={(ns) => setCanGoBack(ns.canGoBack)}
-        onLoadStart={() => {
+        onLoadStart={({ nativeEvent }) => {
+          documentUrl.current = nativeEvent.url;
           setLoading(true);
           setFailed(false);
         }}
@@ -79,10 +83,14 @@ export default function Home() {
           booted.current = true;
         }}
         onError={() => {
+          setRefreshing(false);
           setLoading(false);
           setFailed(true);
         }}
-        onHttpError={() => {
+        onHttpError={({ nativeEvent }) => {
+          // Android can report HTTP errors for images or scripts as well as pages.
+          if (nativeEvent.url.split("#")[0] !== documentUrl.current.split("#")[0]) return;
+          setRefreshing(false);
           setLoading(false);
           setFailed(true);
         }}
