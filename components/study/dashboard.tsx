@@ -6,6 +6,7 @@ import { dayKey, fmtDur, useDerived, useStudy } from "@/lib/study-store";
 import { SessionRow, greeting, type View } from "./shared";
 import ExamCountdown from "./exam-countdown";
 import { Spark } from "./spark";
+import { SparkMotionToggle } from "./spark-motion";
 
 export default function Dashboard({ onReview, onReRead, go, onOpenChapter, onOpenCalendar, onPlanExam }: {
   onReview: (s?: string | null, c?: string | null) => void;
@@ -232,6 +233,7 @@ function NextStudySession({ onReview, onReRead, onOpenChapter, onOpenCalendar, o
             {complete ? (task ? "Nice work! One small win at a time." : "You did it! Today’s study plan is complete.") : sessions?.length === 0 ? "A quiet day. It’s okay to take a breather." : "Ready for one small win?"}
           </p>
         </div>
+        <SparkMotionToggle compact />
       </div>
       <h2 className="mt-1 text-lg font-bold" id="next-study-session">{task ? "Your next study session" : hasExam ? "Today’s study plan" : "Get ready for your next exam"}</h2>
       {!hasExam ? <>

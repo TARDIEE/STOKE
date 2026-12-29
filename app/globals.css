@@ -152,24 +152,103 @@ input::placeholder, textarea::placeholder { color: var(--ink-2); opacity: .7; }
 }
 
 .stoke-focus-kicker { color: var(--ink-2); font-size: .7rem; font-weight: 800; letter-spacing: .16em; }
-.stoke-focus-spark { width: clamp(6rem, 28dvh, 11rem); height: auto; }
 .stoke-focus-timer { font-size: clamp(3rem, 11dvh, 5rem); line-height: 1; font-weight: 850; font-variant-numeric: tabular-nums; letter-spacing: -.05em; }
 .stoke-focus-reading { width: 100%; border-radius: 1rem; padding: .8rem 1rem; background: var(--card); border: 1px solid var(--border); overflow-wrap: anywhere; }
 .stoke-focus-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .3rem .7rem; }
-.stoke-focus-button, .stoke-focus-page, .stoke-focus-motion-button { min-height: 44px; border-radius: .75rem; font-size: .82rem; font-weight: 650; }
+.stoke-focus-button, .stoke-focus-page { min-height: 44px; border-radius: .75rem; font-size: .82rem; font-weight: 650; }
 .stoke-focus-button { padding: .2rem .85rem; border: 1px solid var(--border); }
 .stoke-focus-page { display: grid; place-items: center; width: 44px; }
 .stoke-focus-page:disabled { opacity: .4; }
-.stoke-focus-motion-button { display: none; padding: .2rem .35rem; color: var(--ink-2); }
+/* Spark’s three continuous, low-amplitude character loops. */
+.spark-motion {
+  --spark-period: 3.4s;
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  isolation: isolate;
+  pointer-events: none;
+  flex: none;
+}
+.spark-motion[data-spark-stage="tile"] { width: 3.7rem; }
+.spark-motion[data-spark-stage="focus"] { width: clamp(6.5rem, 25dvh, 11.5rem); }
+.spark-motion[data-spark-stage="showcase"] { width: min(100%, 15rem); }
+.spark-motion-body, .spark-motion-constellation, .spark-motion-ink { position: absolute; inset: 0; }
+.spark-motion-body { transform-origin: 50% 86%; }
+.spark-motion-body > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.spark-motion-toggle {
+  display: none;
+  min-height: 44px;
+  padding: 0 .35rem;
+  color: var(--ink-2);
+  font-size: .75rem;
+  font-weight: 650;
+}
+.spark-motion-constellation i, .spark-motion-ink i { position: absolute; opacity: 0; }
+.spark-motion-constellation i {
+  width: 7%;
+  aspect-ratio: 1;
+  clip-path: polygon(50% 0%, 60% 38%, 100% 50%, 60% 61%, 50% 100%, 40% 61%, 0% 50%, 40% 38%);
+  background: #ffcb79;
+}
+.spark-motion-constellation i:nth-child(1) { top: 27%; left: 15%; }
+.spark-motion-constellation i:nth-child(2) { top: 19%; right: 11%; background: #d7aaff; }
+.spark-motion-constellation i:nth-child(3) { bottom: 18%; right: 8%; }
+.spark-motion-ink { transform: translate(61%, 58%) rotate(-13deg); transform-origin: top left; }
+.spark-motion-ink i { width: 7%; height: 1%; left: 0; border-radius: 999px; background: #ffd795; }
+.spark-motion-ink i:nth-child(1) { top: 0; }
+.spark-motion-ink i:nth-child(2) { top: 3.2%; width: 5%; }
+.spark-motion-ink i:nth-child(3) { top: 6.4%; width: 4%; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .stoke-focus-write { transform-origin: 98px 92px; animation: stoke-spark-writing 1.7s ease-in-out infinite; }
-  .stoke-focus-motion-button { display: inline-block; }
+  .spark-motion-toggle { display: inline-block; }
+  .spark-motion-toggle[data-compact="true"] { display: grid; place-items: center; flex: none; width: 44px; margin-left: auto; }
+  .spark-motion[data-spark-look="ember"] .spark-motion-body { animation: spark-ember-breathe var(--spark-period) ease-in-out infinite; }
+  .spark-motion[data-spark-look="ember"][data-spark-wave="true"] .spark-motion-body {
+    animation: spark-ember-wave 750ms ease-in-out both, spark-ember-breathe var(--spark-period) 750ms ease-in-out infinite;
+  }
+  .spark-motion[data-spark-look="cosmic"] { --spark-period: 2.8s; }
+  .spark-motion[data-spark-look="cosmic"] .spark-motion-body { animation: spark-cosmic-hop var(--spark-period) ease-in-out infinite; }
+  .spark-motion-constellation i { animation: spark-twinkle 2.8s ease-in-out infinite; }
+  .spark-motion-constellation i:nth-child(2) { animation-delay: .42s; }
+  .spark-motion-constellation i:nth-child(3) { animation-delay: .84s; }
+  .spark-motion[data-spark-look="study"] { --spark-period: 2.15s; }
+  .spark-motion[data-spark-look="study"] .spark-motion-body { animation: spark-study-work var(--spark-period) ease-in-out infinite; }
+  .spark-motion-ink i { animation: spark-study-dash 2.15s ease-out infinite; }
+  .spark-motion-ink i:nth-child(2) { animation-delay: .19s; }
+  .spark-motion-ink i:nth-child(3) { animation-delay: .36s; }
+  .spark-motion[data-spark-running="false"] .spark-motion-body,
+  .spark-motion[data-spark-running="false"] i { animation-play-state: paused !important; }
 }
-@keyframes stoke-spark-writing {
-  0%, 100% { transform: rotate(0) translateX(0); }
-  20% { transform: rotate(-8deg) translateX(2px); }
-  42% { transform: rotate(4deg) translateX(3px); }
-  62% { transform: rotate(-6deg) translateX(4px); }
-  78% { transform: rotate(1deg) translateX(5px); }
+
+@keyframes spark-ember-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-3.5%) scale(1.015); }
+}
+@keyframes spark-ember-wave {
+  0%, 100% { transform: rotate(0); }
+  22%, 70% { transform: translateY(-3%) rotate(-6deg); }
+  46% { transform: translateY(-2%) rotate(5deg); }
+}
+@keyframes spark-cosmic-hop {
+  0%, 48%, 100% { transform: translateY(0) scale(1); }
+  10% { transform: scale(1.035, .96); }
+  24% { transform: translateY(-9%) rotate(-4deg); }
+  35% { transform: translateY(-2%) rotate(2deg); }
+  69% { transform: translateY(-2.5%); }
+}
+@keyframes spark-twinkle {
+  0%, 55%, 100% { opacity: 0; transform: scale(.32) rotate(-10deg); }
+  26% { opacity: .92; transform: scale(1.08) rotate(12deg); }
+  42% { opacity: .45; transform: scale(.7) rotate(25deg); }
+}
+@keyframes spark-study-work {
+  0%, 100% { transform: rotate(0) translateY(0); }
+  18%, 62% { transform: rotate(-2deg) translateY(-2%); }
+  38%, 78% { transform: rotate(1.7deg) translateY(-.7%); }
+}
+@keyframes spark-study-dash {
+  0%, 59%, 100% { opacity: 0; transform: scaleX(0); }
+  20% { transform: scaleX(1); opacity: .85; }
+  42% { transform: scaleX(1); opacity: .32; }
 }

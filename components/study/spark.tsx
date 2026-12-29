@@ -2,23 +2,26 @@
 
 import { useEffect, useRef, useState } from "react";
 import styles from "./spark.module.css";
+import { SparkMotion, useSparkMotion } from "./spark-motion";
 
 export type SparkMood = "smile" | "focus" | "cheer" | "comfort" | "rest";
 
 export function Spark({ mood = "smile", interactive = false }: { mood?: SparkMood; interactive?: boolean }) {
+  const enabled = useSparkMotion();
   const [wave, setWave] = useState(0);
   const timer = useRef<number | null>(null);
   useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
   const face = wave ? "wave" : mood;
   const ink = "#351741";
-  const svg = (
+  const useRender = mood === "smile" || mood === "cheer";
+  const art = useRender ? <SparkMotion key={wave} look={mood === "cheer" ? "cosmic" : "ember"} wave={!!wave} /> : (
     <svg key={wave} viewBox="0 0 64 64" width="55" height="55" fill="none" aria-hidden="true" data-spark-mood={face}>
-      <g className={face === "cheer" ? styles.jump : undefined}>
+      <g className={enabled && face === "cheer" ? styles.jump : undefined}>
         <path d={face === "rest" ? "M51 8a7 7 0 1 0 7 8 7 7 0 0 1-7-8Z" : "M47 2q1.8 6.2 8 8-6.2 1.8-8 8-1.8-6.2-8-8 6.2-1.8 8-8Z"} fill="var(--primary)" />
         <ellipse cx="32" cy="60" rx="19" ry="2.6" fill="var(--primary)" opacity=".18" />
         <path d="M24 51v7h-6m22-7v7h6" stroke="#6a3590" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
         <path d={face === "cheer" ? "M17 42q-9-2-10-11" : "M18 43q-6 5-9 1"} stroke="#ff8a34" strokeWidth="8" strokeLinecap="round" />
-        <path className={face === "wave" ? styles.wave : undefined} d={face === "cheer" || face === "wave" ? "M46 42q10-2 11-13" : "M47 43q6 6 9 1"} stroke="#ff8a34" strokeWidth="8" strokeLinecap="round" />
+        <path className={enabled && face === "wave" ? styles.wave : undefined} d={face === "cheer" || face === "wave" ? "M46 42q10-2 11-13" : "M47 43q6 6 9 1"} stroke="#ff8a34" strokeWidth="8" strokeLinecap="round" />
         <path d="M34 4c-3 8 2 12 9 18 7 6 11 12 11 20 0 10-9 16-22 16S11 52 11 42c0-8 4-15 10-21 0 6 2 7 5 8-2-11 1-20 8-25Z" fill="#ff8736" />
         <path d="M32 23c5 2 6 5 7 8 6 4 9 8 9 13 0 7-7 12-16 12s-16-5-16-12c0-8 12-12 16-21Z" fill="#ffd978" />
         {face === "focus" ? <>
@@ -47,6 +50,6 @@ export function Spark({ mood = "smile", interactive = false }: { mood?: SparkMoo
       if (timer.current !== null) window.clearTimeout(timer.current);
       setWave((value) => value + 1);
       timer.current = window.setTimeout(() => { setWave(0); timer.current = null; }, 800);
-    }}>{svg}</button>
-  ) : <span className={styles.tile} aria-hidden="true">{svg}</span>;
+    }}>{art}</button>
+  ) : <span className={styles.tile} aria-hidden="true">{art}</span>;
 }
